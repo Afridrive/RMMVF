@@ -1,15 +1,14 @@
 
 import type { Knex } from 'knex';
+import { getDbClientType } from '../knex.ts';
 
-/**
- * État permanent du provisioning du premier Super-admin.
- * Cette table ne contient aucun secret ni mot de passe.
- * La ligne singleton est verrouillée lors de l'activation
- * par le service de provisioning.
- */
+const TABLE = 'superadmin_bootstrap_state';
+const STATE_KEY = 'initial-superadmin';
+const POLICY = 'bootstrap_runtime_access';
+
 export async function up(knex: Knex): Promise<void> {
-  if (!(await knex.schema.hasTable('superadmin_bootstrap_state'))) {
-    await knex.schema.createTable('superadmin_bootstrap_state', (table) => {
+  if (!(await knex.schema.hasTable(TABLE))) {
+    await knex.schema.createTable(TABLE, (table) => {
       table.string('singleton_key').primary();
       table.string('completed_at').nullable();
       table.string('super_admin_user_id').nullable().unique();
@@ -17,17 +16,52 @@ export async function up(knex: Knex): Promise<void> {
     });
   }
 
-  await knex('superadmin_bootstrap_state')
+  await knex(TABLE)
     .insert({
-      singleton_key: 'initial-superadmin',
+      singleton_key: STATE_KEY,
       completed_at: null,
       super_admin_user_id: null,
       created_at: new Date().toISOString(),
     })
     .onConflict('singleton_key')
     .ignore();
+
+  if (getDbClientType(knex) !== 'pg') return;
+
+  await knex.raw(`ALTER TABLE "${TABLE}" ENABLE ROW LEVEL SECURITY`);
+  await knex.raw(`ALTER TABLE "${TABLE}" FORCE ROW LEVEL SECURITY`);
+  await knex.raw(`DROP POLICY IF EXISTS ${POLICY} ON "${TABLE}"`);
+  await knex.raw(`REVOKE ALL PRIVILEGES ON TABLE "${TABLE}" FROM PUBLIC`);
+
+  await knex.raw(`
+    DO $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL PRIVILEGES ON TABLE "${TABLE}" FROM anon;
+      END IF;
+
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL PRIVILEGES ON TABLE "${TABLE}" FROM authenticated;
+      END IF;
+
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        REVOKE ALL PRIVILEGES ON TABLE "${TABLE}" FROM service_role;
+      END IF;
+
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'restomax_runtime') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE
+          ON TABLE "${TABLE}" TO restomax_runtime;
+
+        CREATE POLICY ${POLICY} ON "${TABLE}"
+          FOR ALL TO restomax_runtime
+          USING (true)
+          WITH CHECK (true);
+      END IF;
+    END
+    $$;
+  `);
 }
 
 export async function down(knex: Knex): Promise<void> {
-  await knex.schema.dropTableIfExists('superadmin_bootstrap_state');
+  await knex.schema.dropTableIfExists(TABLE);
 }
