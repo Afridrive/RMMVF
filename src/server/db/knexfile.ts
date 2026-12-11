@@ -143,7 +143,7 @@ export function buildPostgresKnexConfig(connectionUrl?: string): Knex.Config {
       ? {
           connectionString: rawUrl,
           ssl: resolvePostgresSslConfig(useSsl),
-          connectionTimeoutMillis: 15_000,
+          connectionTimeoutMillis: 8_000,
           statement_timeout: 15_000,
           query_timeout: 15_000,
         }
@@ -151,11 +151,11 @@ export function buildPostgresKnexConfig(connectionUrl?: string): Knex.Config {
     pool: {
       min: poolMin,
       max: Math.max(poolMax, poolMin),
-      acquireTimeoutMillis: 30_000,
-      createTimeoutMillis: 15_000,
+      acquireTimeoutMillis: 10_000,
+      createTimeoutMillis: 8_000,
       idleTimeoutMillis: isServerless ? 10_000 : 30_000,
       reapIntervalMillis: 1_000,
-      propagateCreateError: false,
+      propagateCreateError: true,
       afterCreate: (
         conn: {
           query: (
