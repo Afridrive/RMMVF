@@ -1,0 +1,74 @@
+name: Diagnose superadmin login hash
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Compare GitHub password secret with production database hash
+        env:
+          SUPERADMIN_BOOTSTRAP_PASSWORD: ${{ secrets.SUPERADMIN_BOOTSTRAP_PASSWORD }}
+          SUPABASE_MIGRATION_DB_URL: ${{ secrets.SUPABASE_MIGRATION_DB_URL }}
+        run: |
+          bun -e '
+          import bcrypt from "bcryptjs";
+          import pg from "pg";
+
+          const password = process.env.SUPERADMIN_BOOTSTRAP_PASSWORD;
+          const connectionString = process.env.SUPABASE_MIGRATION_DB_URL;
+
+          if (!password || !connectionString) {
+            throw new Error("Diagnostic impossible : secret requis absent.");
+          }
+
+          const client = new pg.Client({
+            connectionString,
+            ssl: { rejectUnauthorized: false },
+            connectionTimeoutMillis: 10000,
+          });
+
+          try {
+            await client.connect();
+            const result = await client.query(
+              "SELECT id, email, status, global_role, password_hash FROM public.users WHERE lower(trim(email)) = lower($1) LIMIT 2",
+              ["pozytyf@gmail.com"]
+            );
+
+            const rows = result.rows;
+            const row = rows.length === 1 ? rows[0] : null;
+            const matches = row
+              ? bcrypt.compareSync(password, row.password_hash)
+              : false;
+
+            console.log(JSON.stringify({
+              databaseConnected: true,
+              matchingAccountCount: rows.length,
+              accountActive: row?.status === "ACTIVE",
+              superAdminRole: row?.global_role === "SUPER_ADMIN",
+              hashFormatValid: Boolean(row && /^\\$2[aby]\\$\\d{2}\\$/.test(row.password_hash) && row.password_hash.length === 60),
+              secretLength: password.length,
+              secretHasOuterWhitespace: password !== password.trim(),
+              bcryptMatchesDatabase: matches
+            }, null, 2));
+
+            if (rows.length !== 1 || !row || !matches) {
+              process.exitCode = 1;
+            }
+          } finally {
+            await client.end().catch(() => {});
+          }
+          '

@@ -1,0 +1,95 @@
+name: Supabase production migrations
+
+on:
+  # Apply reviewed Knex schema changes only after they reach main.
+  # PR validation runs before merge; this workflow then applies pending migrations
+  # using the dedicated Session Pooler secret.
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/server/migrations/**'
+      - '.github/workflows/supabase-production-migrations.yml'
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: "Confirmer explicitement l'application des migrations sur la base Supabase de production"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restomax-supabase-production-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Apply Knex migrations to Supabase
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require explicit production confirmation for manual runs
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production != 'yes' }}
+        run: |
+          echo "::error::Exécution annulée : choisissez explicitement yes pour confirmer la migration de production."
+          exit 1
+
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Validate migration connection secret
+        env:
+          SUPABASE_MIGRATION_DB_URL: ${{ secrets.SUPABASE_MIGRATION_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_MIGRATION_DB_URL" ]; then
+            echo "::error::Le secret GitHub SUPABASE_MIGRATION_DB_URL n'est pas configuré."
+            exit 1
+          fi
+          bun -e '
+            const raw = process.env.SUPABASE_MIGRATION_DB_URL;
+            let url;
+            try { url = new URL(raw); } catch { throw new Error("Le secret doit être une URI PostgreSQL valide."); }
+            if (!["postgres:", "postgresql:"].includes(url.protocol)) throw new Error("Le secret doit utiliser le protocole PostgreSQL.");
+            if (!url.hostname.endsWith(".pooler.supabase.com") || url.port !== "5432") {
+              throw new Error("Utilisez le Session pooler Supabase (hôte *.pooler.supabase.com, port 5432), pas le Transaction pooler.");
+            }
+            if (!url.password || !url.username || url.pathname !== "/postgres") throw new Error("L’URI de connexion est incomplète.");
+            console.log("Connexion Session pooler validée (aucun identifiant affiché).");
+          '
+
+      - name: Show migration status before changes
+        env:
+          DATABASE_CLIENT: pg
+          DATABASE_SSL: "true"
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_MIGRATION_DB_URL }}
+        run: bunx tsx src/server/migrate.ts status
+
+      - name: Apply all pending migrations
+        env:
+          DATABASE_CLIENT: pg
+          DATABASE_SSL: "true"
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_MIGRATION_DB_URL }}
+        run: bun run migrate:latest
+
+      - name: Verify migration status after changes
+        env:
+          DATABASE_CLIENT: pg
+          DATABASE_SSL: "true"
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_MIGRATION_DB_URL }}
+        run: bunx tsx src/server/migrate.ts status

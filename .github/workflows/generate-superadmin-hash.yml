@@ -1,0 +1,51 @@
+name: Generate superadmin bcrypt hash
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  generate-hash:
+    name: Generate bcrypt hash securely
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate bcrypt hash
+        env:
+          SUPERADMIN_BOOTSTRAP_PASSWORD: ${{ secrets.SUPERADMIN_BOOTSTRAP_PASSWORD }}
+        run: |
+          bun -e '
+          import bcrypt from "bcryptjs";
+          import { mkdirSync, writeFileSync } from "node:fs";
+
+          const password = process.env.SUPERADMIN_BOOTSTRAP_PASSWORD;
+          if (!password || password.length < 8) {
+            throw new Error("Le secret SUPERADMIN_BOOTSTRAP_PASSWORD est absent ou trop court.");
+          }
+
+          const hash = bcrypt.hashSync(password, 10);
+          mkdirSync("bootstrap-output", { recursive: true });
+          writeFileSync("bootstrap-output/password-hash.txt", hash + "\n", { mode: 0o600 });
+          console.log("Hachage bcrypt généré. Aucun mot de passe ni hachage affiché.");
+          '
+
+      - name: Upload temporary hash artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: superadmin-bcrypt-hash
+          path: bootstrap-output/password-hash.txt
+          if-no-files-found: error
+          retention-days: 1
