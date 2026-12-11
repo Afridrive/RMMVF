@@ -4,7 +4,11 @@ import type { Request, Response } from 'express';
 
 import { extractToken, setAuthCookie } from '../auth.ts';
 import { authService } from '../services/authService.ts';
-import { requestInitialSuperAdminActivation } from '../services/superadminBootstrapService.ts';
+import {
+  requestInitialSuperAdminActivation,
+  validateInitialSuperAdminActivation,
+  activateInitialSuperAdmin,
+} from '../services/superadminBootstrapService.ts';
 import { handleControllerError } from '../services/errors.ts';
 
 export function resolveSafeBaseUrl(req: Request): string {
@@ -66,7 +70,6 @@ export function resolveSafeBaseUrl(req: Request): string {
 
 /**
  * Compare les secrets sans comparaison directe en temps variable.
- * Le secret configuré doit comporter au moins 32 caractères.
  */
 function isValidBootstrapSecret(
   supplied: string,
@@ -128,6 +131,42 @@ export const authController = {
         res,
         err,
         'Erreur lors de l’initialisation du Super-admin.',
+      );
+    }
+  },
+
+  async validateInitialSuperAdminActivation(req: Request, res: Response) {
+    try {
+      const token =
+        typeof req.query.token === 'string'
+          ? req.query.token
+          : '';
+
+      const result =
+        await validateInitialSuperAdminActivation(token);
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      handleControllerError(
+        res,
+        err,
+        'Erreur lors de la vérification du lien Super-admin.',
+      );
+    }
+  },
+
+  async activateInitialSuperAdmin(req: Request, res: Response) {
+    try {
+      const result = await activateInitialSuperAdmin(req.body || {});
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      handleControllerError(
+        res,
+        err,
+        'Erreur lors de l’activation du premier Super-admin.',
       );
     }
   },
@@ -228,7 +267,11 @@ export const authController = {
 
   async validateResetToken(req: Request, res: Response) {
     try {
-      const token = typeof req.query.token === 'string' ? req.query.token : '';
+      const token =
+        typeof req.query.token === 'string'
+          ? req.query.token
+          : '';
+
       const result = await authService.validateResetToken(token);
 
       res.json(result);
@@ -333,7 +376,11 @@ export const authController = {
 
   async validateStaffInvite(req: Request, res: Response) {
     try {
-      const token = typeof req.query.token === 'string' ? req.query.token : '';
+      const token =
+        typeof req.query.token === 'string'
+          ? req.query.token
+          : '';
+
       const result = await authService.validateStaffInviteToken(token);
 
       res.json(result);
