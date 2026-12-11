@@ -64,7 +64,8 @@ jobs:
               throw new Error("Utilisez le Session pooler Supabase (hôte *.pooler.supabase.com, port 5432), pas le Transaction pooler.");
             }
             if (!url.password || !url.username || url.pathname !== "/postgres") throw new Error("L’URI de connexion est incomplète.");
-            console.log("Connexion Session pooler validée (aucun identifiant affiché).");
+            if (url.username !== "postgres.csmejxcsfctcwambzxlh") throw new Error("L’utilisateur PostgreSQL ne cible pas le projet resto-max attendu.");
+            console.log(`Session pooler validé: ${url.username}@${url.hostname}:${url.port} (mot de passe masqué).`);
           '
 
       - name: Show migration status before changes
