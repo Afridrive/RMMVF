@@ -1,23 +1,37 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createExpressApp } from '../src/server/app.ts';
-import { assertJwtConfig } from '../src/server/auth.ts';
-import { initDatabase } from '../src/server/db.ts';
-import { getSupabaseAdminClient } from '../src/server/lib/supabase.ts';
-
-const app = createExpressApp();
 
 export default async function handler(
   req: IncomingMessage,
   res: ServerResponse,
 ) {
   try {
+    // Charge les modules serveur à l'intérieur du try/catch : une erreur
+    // d'import (module natif, configuration ou dépendance) ne doit pas faire
+    // échouer le chargement de la fonction Vercel avant notre diagnostic.
+    const [
+      { createExpressApp },
+      { assertJwtConfig },
+      { initDatabase },
+      { getSupabaseAdminClient },
+    ] = await Promise.all([
+      import('../src/server/app.ts'),
+      import('../src/server/auth.ts'),
+      import('../src/server/db.ts'),
+      import('../src/server/lib/supabase.ts'),
+    ]);
+
     assertJwtConfig();
     getSupabaseAdminClient();
-    // Fail-fast : ne jamais traiter de requête serverless avec une base non initialisée.
-    // Les migrations de production sont exécutées explicitement via GitHub Actions.
-    // Ne jamais lancer de migrations ni de données de démonstration au démarrage serverless.
+
+    // Les migrations de production sont exécutées exclusivement par GitHub Actions.
+    // Aucun seed ni aucune migration au démarrage des fonctions serverless.
     await initDatabase({ skipMigrations: true, seed: false });
-    return app(req as Parameters<typeof app>[0], res as Parameters<typeof app>[1]);
+
+    const app = createExpressApp();
+    return app(
+      req as Parameters<typeof app>[0],
+      res as Parameters<typeof app>[1],
+    );
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     const code =
@@ -31,6 +45,7 @@ export default async function handler(
       name: error.name,
       code,
       message: safeMessage,
+      stack: error.stack?.split('\\n').slice(0, 5).join('\\n'),
     });
     if (!res.headersSent) {
       res.statusCode = 503;
