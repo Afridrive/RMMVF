@@ -206,8 +206,12 @@ test('4. Full Knex migration 0004 runs cleanly and Vercel config + api/index.ts 
 
   const vercelJsonPath = path.resolve(process.cwd(), 'vercel.json');
   const apiEntryPath = path.resolve(process.cwd(), 'api/index.ts');
+  const apiHandlerPath = path.resolve(process.cwd(), 'api/handler.ts');
+  const apiBuildScriptPath = path.resolve(process.cwd(), 'scripts/build-vercel-api.mjs');
   assert.equal(fs.existsSync(vercelJsonPath), true);
   assert.equal(fs.existsSync(apiEntryPath), true);
+  assert.equal(fs.existsSync(apiHandlerPath), true);
+  assert.equal(fs.existsSync(apiBuildScriptPath), true);
 
   const vercelConfig = JSON.parse(fs.readFileSync(vercelJsonPath, 'utf8')) as {
     framework: string;
@@ -238,12 +242,17 @@ test('4. Full Knex migration 0004 runs cleanly and Vercel config + api/index.ts 
   assert.equal(vercelConfig.env.PAYMENT_GATEWAY_PROVIDER, 'UNIVERSAL_API');
   assert.equal(
     vercelConfig.functions['api/index.ts']?.includeFiles,
-    undefined,
-    'Serverless runtime must not bundle or execute migrations',
+    'dist-server/**/*.js',
+    'Serverless runtime must include the transpiled JavaScript bundle, not raw TypeScript migrations',
   );
   const apiSource = fs.readFileSync(apiEntryPath, 'utf8');
-  assert.equal(apiSource.includes('skipMigrations: true'), true);
-  assert.equal(apiSource.includes('seed: false'), true);
+  const apiHandlerSource = fs.readFileSync(apiHandlerPath, 'utf8');
+  const apiBuildScript = fs.readFileSync(apiBuildScriptPath, 'utf8');
+  assert.equal(apiSource.includes('bundledHandlerPath'), true);
+  assert.equal(apiHandlerSource.includes('skipMigrations: true'), true);
+  assert.equal(apiHandlerSource.includes('seed: false'), true);
+  assert.equal(apiBuildScript.includes("target: 'node24'"), true);
+  assert.equal(apiBuildScript.includes("bundle: true"), true);
   assert.equal(
     vercelConfig.headers.some((h) => h.source === '/assets/(.*)'),
     true,

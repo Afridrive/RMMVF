@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node scripts/report-jwt-secret-length.mjs && vite build",
+    "build": "node scripts/build-vercel-api.mjs && node scripts/report-jwt-secret-length.mjs && vite build",
     "start": "NODE_ENV=production tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
