@@ -54,6 +54,15 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Configure Supabase TLS root CA
+        run: |
+          {
+            echo 'PG_SSL_CA<<SUPABASE_CA_EOF'
+            cat certs/supabase-prod-ca-2021.crt
+            echo 'SUPABASE_CA_EOF'
+          } >> "$GITHUB_ENV"
+          echo "Supabase Root CA loaded; PostgreSQL TLS verification remains enabled."
+
       - name: Validate migration connection secret
         env:
           SUPABASE_MIGRATION_DB_URL: ${{ secrets.SUPABASE_MIGRATION_DB_URL }}
