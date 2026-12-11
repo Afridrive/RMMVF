@@ -297,7 +297,6 @@ test(
             });
             await trx('restaurants').insert({
               id,
-              tenant_id: id,
               name,
               slug,
               status: 'ACTIVE',
