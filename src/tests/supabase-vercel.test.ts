@@ -235,7 +235,7 @@ test('4. Full Knex migration 0004 runs cleanly and Vercel config + api/index.ts 
   assert.equal(vercelConfig.env.DATABASE_CLIENT, 'pg');
   assert.equal(vercelConfig.env.DATABASE_SSL, 'true');
   assert.equal(vercelConfig.env.DB_POOL_MIN, '0');
-  assert.equal(vercelConfig.env.DB_POOL_MAX, '5');
+  assert.equal(vercelConfig.env.DB_POOL_MAX, '1');
   assert.equal(vercelConfig.installCommand, 'bun install --frozen-lockfile');
   assert.equal(vercelConfig.buildCommand, 'bun run build');
   assert.equal(vercelConfig.env.PAYMENT_MODE, 'TEST');

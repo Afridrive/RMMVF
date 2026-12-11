@@ -10,7 +10,7 @@
     "DATABASE_CLIENT": "pg",
     "DATABASE_SSL": "true",
     "DB_POOL_MIN": "0",
-    "DB_POOL_MAX": "5",
+    "DB_POOL_MAX": "1",
     "PAYMENT_MODE": "TEST",
     "PAYMENT_GATEWAY_PROVIDER": "UNIVERSAL_API"
   },
