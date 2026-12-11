@@ -25,7 +25,7 @@ export default async function handler(
         ? (err as { code: string }).code
         : undefined;
     const safeMessage = error.message
-      .replace(/(postgres(?:ql)?:\\/\\/)[^@\\s]+@/gi, '$1[REDACTED]@')
+      .replace(/(postgres(?:ql)?:)[^@\\s]+@/gi, '$1[REDACTED]@')
       .replace(/((?:password|pwd)=)[^&\\s]+/gi, '$1[REDACTED]');
     console.error('[api] Startup initialization failed', {
       name: error.name,
