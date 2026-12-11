@@ -1,4 +1,4 @@
-
+import { publicRateLimit } from '../rateLimit.ts';
 import { Router } from 'express';
 import { requireAuth, requirePermission } from '../auth.ts';
 import { authController } from '../controllers/authController.ts';
