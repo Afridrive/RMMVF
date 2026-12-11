@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -43,6 +43,8 @@ export function ActivateInitialSuperAdminPage() {
       return;
     }
 
+    setValidation('checking');
+
     apiFetch<ValidationResult>(
       `/api/auth/bootstrap/initial-superadmin/validate?token=${encodeURIComponent(token)}`,
     )
@@ -52,7 +54,9 @@ export function ActivateInitialSuperAdminPage() {
         }
       })
       .catch(() => {
-        if (active) setValidation('invalid');
+        if (active) {
+          setValidation('invalid');
+        }
       });
 
     return () => {
@@ -65,6 +69,7 @@ export function ActivateInitialSuperAdminPage() {
   const hasUppercase = /[A-Z]/.test(password);
   const hasNumber = /[0-9]/.test(password);
   const hasSpecial = /[^A-Za-z0-9]/.test(password);
+
   const passwordsMatch =
     password.length > 0 && password === confirmation;
 
@@ -75,14 +80,19 @@ export function ActivateInitialSuperAdminPage() {
     hasNumber &&
     hasSpecial;
 
-  async function handleSubmit(
-    event: React.FormEvent<HTMLFormElement>,
-  ) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
 
+    if (validation !== 'valid') {
+      setError('Le lien d’activation n’est plus valide.');
+      return;
+    }
+
     if (!passwordValid) {
-      setError('Le mot de passe ne respecte pas les exigences de sécurité.');
+      setError(
+        'Le mot de passe ne respecte pas les exigences de sécurité.',
+      );
       return;
     }
 
@@ -128,6 +138,7 @@ export function ActivateInitialSuperAdminPage() {
             <div className="rounded-xl bg-orange-50 p-3">
               <ShieldCheck className="h-7 w-7 text-[#FF8738]" />
             </div>
+
             <div>
               <h1 className="text-xl font-extrabold text-[#182333]">
                 Activation Super-admin
@@ -140,21 +151,29 @@ export function ActivateInitialSuperAdminPage() {
         </header>
 
         {validation === 'checking' && (
-          <div role="status" className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+          <div
+            role="status"
+            className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600"
+          >
             Vérification de votre lien sécurisé...
           </div>
         )}
 
         {validation === 'invalid' && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-2">
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-2"
+          >
             <div className="flex items-center gap-2 font-bold text-red-800">
               <AlertTriangle className="h-5 w-5" />
               Lien invalide ou expiré
             </div>
+
             <p className="text-sm text-red-700">
-              Ce lien est invalide, a expiré, a déjà été utilisé ou la procédure
-              d'activation est terminée.
+              Ce lien est invalide, a expiré, a déjà été utilisé ou la
+              procédure d'activation est terminée.
             </p>
+
             <Link
               to="/connexion"
               className="inline-block text-sm font-bold text-[#182333] underline"
@@ -171,6 +190,7 @@ export function ActivateInitialSuperAdminPage() {
                 <CheckCircle2 className="h-5 w-5" />
                 Lien d'activation vérifié
               </div>
+
               <p className="mt-1 text-xs">
                 Vous pouvez maintenant définir le mot de passe du premier
                 Super-admin.
@@ -179,11 +199,16 @@ export function ActivateInitialSuperAdminPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label htmlFor="admin-password" className="mb-1 block text-sm font-semibold text-[#182333]">
+                <label
+                  htmlFor="admin-password"
+                  className="mb-1 block text-sm font-semibold text-[#182333]"
+                >
                   Nouveau mot de passe
                 </label>
+
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
                   <input
                     id="admin-password"
                     type={showPassword ? 'text' : 'password'}
@@ -195,23 +220,37 @@ export function ActivateInitialSuperAdminPage() {
                     className="w-full rounded-lg border border-slate-300 py-3 pl-10 pr-11 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF8738]"
                     placeholder="12 caractères minimum"
                   />
+
                   <button
                     type="button"
                     onClick={() => setShowPassword((value) => !value)}
-                    aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                    aria-label={
+                      showPassword
+                        ? 'Masquer le mot de passe'
+                        : 'Afficher le mot de passe'
+                    }
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
                   >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    {showPassword ? (
+                      <EyeOff size={18} />
+                    ) : (
+                      <Eye size={18} />
+                    )}
                   </button>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="admin-confirmation" className="mb-1 block text-sm font-semibold text-[#182333]">
+                <label
+                  htmlFor="admin-confirmation"
+                  className="mb-1 block text-sm font-semibold text-[#182333]"
+                >
                   Confirmer le mot de passe
                 </label>
+
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
                   <input
                     id="admin-confirmation"
                     type={showConfirmation ? 'text' : 'password'}
@@ -223,50 +262,100 @@ export function ActivateInitialSuperAdminPage() {
                     className="w-full rounded-lg border border-slate-300 py-3 pl-10 pr-11 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF8738]"
                     placeholder="Confirmez votre mot de passe"
                   />
+
                   <button
                     type="button"
-                    onClick={() => setShowConfirmation((value) => !value)}
-                    aria-label={showConfirmation ? 'Masquer la confirmation' : 'Afficher la confirmation'}
+                    onClick={() =>
+                      setShowConfirmation((value) => !value)
+                    }
+                    aria-label={
+                      showConfirmation
+                        ? 'Masquer la confirmation'
+                        : 'Afficher la confirmation'
+                    }
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
                   >
-                    {showConfirmation ? <EyeOff size={18} /> : <Eye size={18} />}
+                    {showConfirmation ? (
+                      <EyeOff size={18} />
+                    ) : (
+                      <Eye size={18} />
+                    )}
                   </button>
                 </div>
               </div>
 
               <div className="rounded-xl bg-slate-50 p-3 text-xs space-y-2">
-                <p className={hasMinLength ? 'text-emerald-700' : 'text-slate-500'}>
+                <p
+                  className={
+                    hasMinLength ? 'text-emerald-700' : 'text-slate-500'
+                  }
+                >
                   {hasMinLength ? '✓' : '○'} 12 caractères minimum
                 </p>
-                <p className={hasLowercase ? 'text-emerald-700' : 'text-slate-500'}>
+
+                <p
+                  className={
+                    hasLowercase ? 'text-emerald-700' : 'text-slate-500'
+                  }
+                >
                   {hasLowercase ? '✓' : '○'} Une lettre minuscule
                 </p>
-                <p className={hasUppercase ? 'text-emerald-700' : 'text-slate-500'}>
+
+                <p
+                  className={
+                    hasUppercase ? 'text-emerald-700' : 'text-slate-500'
+                  }
+                >
                   {hasUppercase ? '✓' : '○'} Une lettre majuscule
                 </p>
-                <p className={hasNumber ? 'text-emerald-700' : 'text-slate-500'}>
+
+                <p
+                  className={
+                    hasNumber ? 'text-emerald-700' : 'text-slate-500'
+                  }
+                >
                   {hasNumber ? '✓' : '○'} Un chiffre
                 </p>
-                <p className={hasSpecial ? 'text-emerald-700' : 'text-slate-500'}>
+
+                <p
+                  className={
+                    hasSpecial ? 'text-emerald-700' : 'text-slate-500'
+                  }
+                >
                   {hasSpecial ? '✓' : '○'} Un caractère spécial
                 </p>
-                <p className={passwordsMatch ? 'text-emerald-700' : 'text-slate-500'}>
-                  {passwordsMatch ? '✓' : '○'} Les deux mots de passe correspondent
+
+                <p
+                  className={
+                    passwordsMatch ? 'text-emerald-700' : 'text-slate-500'
+                  }
+                >
+                  {passwordsMatch ? '✓' : '○'} Les deux mots de passe
+                  correspondent
                 </p>
               </div>
 
               {error && (
-                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                >
                   {error}
                 </div>
               )}
 
               <button
                 type="submit"
-                disabled={submitting || !passwordValid || !passwordsMatch}
+                disabled={
+                  submitting ||
+                  !passwordValid ||
+                  !passwordsMatch
+                }
                 className="w-full rounded-lg bg-[#FF8738] px-4 py-3 text-sm font-bold text-white hover:bg-[#F07322] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? 'Activation en cours...' : 'Activer mon compte Super-admin'}
+                {submitting
+                  ? 'Activation en cours...'
+                  : 'Activer mon compte Super-admin'}
               </button>
             </form>
           </>
@@ -274,17 +363,22 @@ export function ActivateInitialSuperAdminPage() {
 
         {done && (
           <div className="space-y-4">
-            <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
+            <div
+              role="status"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800"
+            >
               <div className="flex items-center gap-2 font-bold">
                 <CheckCircle2 className="h-5 w-5" />
                 Activation terminée
               </div>
+
               <p className="mt-2 text-sm">
                 Votre compte Super-admin est activé. Vous pouvez maintenant
                 vous connecter avec votre adresse e-mail et votre nouveau mot
                 de passe.
               </p>
             </div>
+
             <button
               type="button"
               onClick={() => navigate('/connexion', { replace: true })}
