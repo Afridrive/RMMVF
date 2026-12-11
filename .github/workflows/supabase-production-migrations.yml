@@ -1,8 +1,14 @@
 name: Supabase production migrations
 
 on:
-  # Production database changes are never triggered automatically by a push.
-  # Run manually only after review and explicit confirmation.
+  # A merge explicitly marked [apply-db] is the release approval for the reviewed schema.
+  # Ordinary pushes never run production migrations.
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/server/migrations/**'
+      - '.github/workflows/supabase-production-migrations.yml'
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -23,6 +29,7 @@ concurrency:
 
 jobs:
   migrate:
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[apply-db]')) || (github.event_name == 'workflow_dispatch' && inputs.confirm_production == 'yes') }}
     name: Apply Knex migrations to Supabase
     runs-on: ubuntu-latest
     timeout-minutes: 20
