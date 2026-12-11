@@ -290,14 +290,16 @@ test(
             await trx('tenants').insert({
               id,
               name,
+              slug,
+              email: `${slug}@restomax.invalid`,
               status: 'ACTIVE',
               created_at: nowIso,
             });
             await trx('restaurants').insert({
               id,
-              tenant_id: id,
               name,
               slug,
+              email: `${slug}@restomax.invalid`,
               status: 'ACTIVE',
               storefront_enabled: 0,
               reservation_enabled: 0,
@@ -340,10 +342,11 @@ test(
           restaurant_id: alphaRestoId,
           order_number: `ALP-${runId}`,
           order_type: 'DINE_IN',
-          channel: 'POS',
           status: 'CONFIRMED',
+          subtotal_xof: 5000,
           total_xof: 5000,
           created_at: nowIso,
+          updated_at: nowIso,
         });
       }, db);
 
@@ -360,10 +363,11 @@ test(
           restaurant_id: betaRestoId,
           order_number: `BET-${runId}`,
           order_type: 'DINE_IN',
-          channel: 'POS',
           status: 'CONFIRMED',
+          subtotal_xof: 8000,
           total_xof: 8000,
           created_at: nowIso,
+          updated_at: nowIso,
         });
       }, db);
 
@@ -396,10 +400,11 @@ test(
               restaurant_id: betaRestoId,
               order_number: 'FORBIDDEN',
               order_type: 'DINE_IN',
-              channel: 'POS',
-              status: 'CONFIRMED',
+                  status: 'CONFIRMED',
+              subtotal_xof: 1000,
               total_xof: 1000,
               created_at: nowIso,
+              updated_at: nowIso,
             }),
           ),
           /row-level security|policy/i,

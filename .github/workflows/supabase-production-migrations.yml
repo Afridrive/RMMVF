@@ -1,9 +1,8 @@
 name: Supabase production migrations
 
 on:
-  # Apply reviewed Knex schema changes only after they reach main.
-  # PR validation runs before merge; this workflow then applies pending migrations
-  # using the dedicated Session Pooler secret.
+  # A merge explicitly marked [apply-db] is the release approval for the reviewed schema.
+  # Ordinary pushes never run production migrations.
   push:
     branches:
       - main
@@ -30,9 +29,11 @@ concurrency:
 
 jobs:
   migrate:
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[apply-db]')) || (github.event_name == 'workflow_dispatch' && inputs.confirm_production == 'yes') }}
     name: Apply Knex migrations to Supabase
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: production
     steps:
       - name: Require explicit production confirmation for manual runs
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production != 'yes' }}
@@ -41,7 +42,7 @@ jobs:
           exit 1
 
       - name: Check out main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: main
 
@@ -70,7 +71,8 @@ jobs:
               throw new Error("Utilisez le Session pooler Supabase (hôte *.pooler.supabase.com, port 5432), pas le Transaction pooler.");
             }
             if (!url.password || !url.username || url.pathname !== "/postgres") throw new Error("L’URI de connexion est incomplète.");
-            console.log("Connexion Session pooler validée (aucun identifiant affiché).");
+            if (url.username !== "postgres.csmejxcsfctcwambzxlh") throw new Error("L’utilisateur PostgreSQL ne cible pas le projet resto-max attendu.");
+            console.log(`Session pooler validé: ${url.username}@${url.hostname}:${url.port} (mot de passe masqué).`);
           '
 
       - name: Show migration status before changes
