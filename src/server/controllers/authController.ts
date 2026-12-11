@@ -114,6 +114,30 @@ export const authController = {
   async forgotPassword(req: Request, res: Response) {
     try {
       const baseUrl = resolveSafeBaseUrl(req);
+      function isValidBootstrapSecret(
+  supplied: string,
+  configured: string,
+): boolean {
+  if (
+    configured.length < 32 ||
+    supplied.length === 0 ||
+    supplied.length > 4096
+  ) {
+    return false;
+  }
+
+  const suppliedDigest = crypto
+    .createHash('sha256')
+    .update(supplied, 'utf8')
+    .digest();
+
+  const configuredDigest = crypto
+    .createHash('sha256')
+    .update(configured, 'utf8')
+    .digest();
+
+  return crypto.timingSafeEqual(suppliedDigest, configuredDigest);
+}
       const result = await authService.forgotPassword(req.body || {}, baseUrl, req.ip || req.socket.remoteAddress || 'unknown');
       res.json(result);
     } catch (err) {
