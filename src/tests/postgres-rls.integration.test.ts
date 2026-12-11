@@ -290,6 +290,7 @@ test(
             await trx('tenants').insert({
               id,
               name,
+              slug,
               status: 'ACTIVE',
               created_at: nowIso,
             });
