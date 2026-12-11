@@ -1,15 +1,8 @@
 name: Supabase production migrations
 
 on:
-  # Apply reviewed Knex schema changes only after they reach main.
-  # PR validation runs before merge; this workflow then applies pending migrations
-  # using the dedicated Session Pooler secret.
-  push:
-    branches:
-      - main
-    paths:
-      - 'src/server/migrations/**'
-      - '.github/workflows/supabase-production-migrations.yml'
+  # Production database changes are never triggered automatically by a push.
+  # Run manually only after review and explicit confirmation.
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -33,6 +26,7 @@ jobs:
     name: Apply Knex migrations to Supabase
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: production
     steps:
       - name: Require explicit production confirmation for manual runs
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production != 'yes' }}
@@ -41,7 +35,7 @@ jobs:
           exit 1
 
       - name: Check out main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: main
 
