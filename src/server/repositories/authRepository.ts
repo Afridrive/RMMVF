@@ -3,7 +3,11 @@ import { generateId } from '../db.ts';
 import { decryptSecret } from '../secrets.ts';
 import { BaseRepository, createScopedRepositoryProxy } from './BaseRepository.ts';
 
-export type AuthTokenType = 'PASSWORD_RESET' | 'EMAIL_VERIFY' | 'STAFF_INVITE';
+export type AuthTokenType =
+  | 'PASSWORD_RESET'
+  | 'EMAIL_VERIFY'
+  | 'STAFF_INVITE'
+  | 'SUPERADMIN_BOOTSTRAP';
 
 export class AuthRepository extends BaseRepository {
   constructor() {
