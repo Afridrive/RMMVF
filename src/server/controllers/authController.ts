@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import { requestInitialSuperAdminActivation } from '../services/superadminBootstrapService.ts';
 import type { Request, Response } from 'express';
 import { extractToken, setAuthCookie } from '../auth.ts';
 import { authService } from '../services/authService.ts';
