@@ -5,33 +5,10 @@ export default async function handler(
   res: ServerResponse,
 ) {
   try {
-    // Charge les modules serveur à l'intérieur du try/catch : une erreur
-    // d'import (module natif, configuration ou dépendance) ne doit pas faire
-    // échouer le chargement de la fonction Vercel avant notre diagnostic.
-    const [
-      { createExpressApp },
-      { assertJwtConfig },
-      { initDatabase },
-      { getSupabaseAdminClient },
-    ] = await Promise.all([
-      import('../src/server/app.ts'),
-      import('../src/server/auth.ts'),
-      import('../src/server/db.ts'),
-      import('../src/server/lib/supabase.ts'),
-    ]);
-
-    assertJwtConfig();
-    getSupabaseAdminClient();
-
-    // Les migrations de production sont exécutées exclusivement par GitHub Actions.
-    // Aucun seed ni aucune migration au démarrage des fonctions serverless.
-    await initDatabase({ skipMigrations: true, seed: false });
-
-    const app = createExpressApp();
-    return app(
-      req as Parameters<typeof app>[0],
-      res as Parameters<typeof app>[1],
-    );
+    // Le code serveur TypeScript est précompilé par esbuild au build Vercel.
+    // L'import dynamique permet de capturer aussi les erreurs de chargement du bundle.
+    const { default: serverlessHandler } = await import('../dist-server/api-handler.js');
+    return await serverlessHandler(req, res);
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     const code =
@@ -45,7 +22,6 @@ export default async function handler(
       name: error.name,
       code,
       message: safeMessage,
-      stack: error.stack?.split('\\n').slice(0, 5).join('\\n'),
     });
     if (!res.headersSent) {
       res.statusCode = 503;
