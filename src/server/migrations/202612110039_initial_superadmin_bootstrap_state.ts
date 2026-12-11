@@ -62,6 +62,24 @@ export async function up(knex: Knex): Promise<void> {
   `);
 }
 
+/**
+ * Le bootstrap est irréversible dès que le premier Super-admin
+ * est activé. Un rollback ne doit jamais pouvoir rouvrir
+ * la procédure en supprimant son état permanent.
+ */
 export async function down(knex: Knex): Promise<void> {
+  if (!(await knex.schema.hasTable(TABLE))) return;
+
+  const state = await knex(TABLE)
+    .where({ singleton_key: STATE_KEY })
+    .first('completed_at', 'super_admin_user_id');
+
+  if (state?.completed_at || state?.super_admin_user_id) {
+    throw new Error(
+      'Rollback interdit : le bootstrap du premier Super-admin est terminé. ' +
+      'La fermeture permanente de cette procédure doit être conservée.',
+    );
+  }
+
   await knex.schema.dropTableIfExists(TABLE);
 }
