@@ -343,6 +343,7 @@ test(
           order_number: `ALP-${runId}`,
           order_type: 'DINE_IN',
           status: 'CONFIRMED',
+          subtotal_xof: 5000,
           total_xof: 5000,
           created_at: nowIso,
         });
@@ -362,6 +363,7 @@ test(
           order_number: `BET-${runId}`,
           order_type: 'DINE_IN',
           status: 'CONFIRMED',
+          subtotal_xof: 8000,
           total_xof: 8000,
           created_at: nowIso,
         });
@@ -397,6 +399,7 @@ test(
               order_number: 'FORBIDDEN',
               order_type: 'DINE_IN',
                   status: 'CONFIRMED',
+              subtotal_xof: 1000,
               total_xof: 1000,
               created_at: nowIso,
             }),
