@@ -299,6 +299,7 @@ test(
               id,
               name,
               slug,
+              email: `${slug}@restomax.invalid`,
               status: 'ACTIVE',
               storefront_enabled: 0,
               reservation_enabled: 0,
