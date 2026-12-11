@@ -8,9 +8,7 @@ import {
   withTransaction,
 } from '../knex.ts';
 import { recordAudit } from '../auth.ts';
-import {
-  authRepository,
-} from '../repositories/authRepository.ts';
+import { authRepository } from '../repositories/authRepository.ts';
 import {
   generateSecureTokenCode,
   hashAuthToken,
@@ -35,11 +33,15 @@ export async function requestInitialSuperAdminActivation(
   );
 
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-  if (!/^https:\/\//i.test(cleanBaseUrl) && process.env.NODE_ENV === 'production') {
+
+  if (
+    !/^https:\/\//i.test(cleanBaseUrl) &&
+    process.env.NODE_ENV === 'production'
+  ) {
     throw new AppError(500, 'URL HTTPS de l’application non configurée.');
   }
 
-  const result = await runWithBypassRls(() =>
+  const prepared = await runWithBypassRls(() =>
     withTransaction(async (trx) => {
       const stateQuery = trx('superadmin_bootstrap_state')
         .where({ singleton_key: BOOTSTRAP_STATE_KEY });
@@ -51,17 +53,11 @@ export async function requestInitialSuperAdminActivation(
       const state = await stateQuery.first();
 
       if (!state) {
-        throw new AppError(
-          503,
-          'Initialisation Super-admin indisponible : migration requise.',
-        );
+        throw new AppError(503, 'Migration de bootstrap requise.');
       }
 
       if (state.completed_at || state.super_admin_user_id) {
-        throw new AppError(
-          409,
-          'La procédure du premier Super-admin est déjà terminée.',
-        );
+        throw new AppError(409, 'La procédure est déjà terminée.');
       }
 
       const existingAdmin = await trx('users')
@@ -69,10 +65,7 @@ export async function requestInitialSuperAdminActivation(
         .first('id');
 
       if (existingAdmin) {
-        throw new AppError(
-          409,
-          'Un compte Super-admin existe déjà. Initialisation refusée.',
-        );
+        throw new AppError(409, 'Un Super-admin existe déjà.');
       }
 
       let user = await trx('users')
@@ -84,33 +77,32 @@ export async function requestInitialSuperAdminActivation(
           'role',
           'tenant_id',
           'activation_pending',
-          'status',
         );
 
       const now = new Date().toISOString();
 
       if (user) {
-        const isReusablePendingAccount =
+        const reusable =
           user.global_role === 'USER' &&
           user.role !== 'SUPER_ADMIN' &&
           !user.tenant_id &&
           Boolean(user.activation_pending);
 
-        if (!isReusablePendingAccount) {
+        if (!reusable) {
           throw new AppError(
             409,
-            'Cette adresse e-mail est déjà associée à un autre compte.',
+            'Cette adresse e-mail est déjà associée à un compte existant.',
           );
         }
       } else {
         const userId = generateId('usr');
-        const unusablePassword = crypto.randomBytes(48).toString('hex');
+        const randomPassword = crypto.randomBytes(48).toString('hex');
 
         await trx('users').insert({
           id: userId,
           tenant_id: null,
           email: BOOTSTRAP_EMAIL,
-          password_hash: bcrypt.hashSync(unusablePassword, 12),
+          password_hash: bcrypt.hashSync(randomPassword, 12),
           full_name: 'Administrateur initial Resto’MAX',
           phone: null,
           role: 'OWNER',
@@ -132,7 +124,6 @@ export async function requestInitialSuperAdminActivation(
           role: 'OWNER',
           tenant_id: null,
           activation_pending: 1,
-          status: 'ACTIVE',
         };
       }
 
@@ -143,6 +134,7 @@ export async function requestInitialSuperAdminActivation(
       );
 
       const rawToken = generateSecureTokenCode();
+
       await authRepository.createAuthToken(
         {
           userId: user.id,
@@ -157,30 +149,6 @@ export async function requestInitialSuperAdminActivation(
       const smtpConfig =
         await authRepository.resolveTransactionalSmtpConfig(undefined, trx);
 
-      const emailResult = await sendAuthTransactionalEmail({
-        to: BOOTSTRAP_EMAIL,
-        fullName: 'Administrateur Resto’MAX',
-        type: 'SUPERADMIN_BOOTSTRAP',
-        actionUrl:
-          `${cleanBaseUrl}/activation-superadmin?token=${encodeURIComponent(rawToken)}`,
-        tokenCode: rawToken,
-        smtpConfig,
-      });
-
-      if (!emailResult.dispatched) {
-        await authRepository.invalidateUnusedAuthTokens(
-          user.id,
-          'SUPERADMIN_BOOTSTRAP',
-          trx,
-        );
-
-        return {
-          sent: false,
-          userId: user.id,
-          emailStatus: emailResult.status,
-        };
-      }
-
       await recordAudit(trx, {
         actorUserId: null,
         actorEmail: 'system-bootstrap',
@@ -189,27 +157,47 @@ export async function requestInitialSuperAdminActivation(
         action: 'SUPERADMIN_BOOTSTRAP_REQUESTED',
         targetType: 'USER',
         targetId: user.id,
-        details: 'Demande du premier compte Super-admin ; activation par e-mail requise.',
+        details: 'Compte initial en attente ; validation e-mail obligatoire.',
       });
 
       return {
-        sent: true,
         userId: user.id,
-        emailStatus: emailResult.status,
+        rawToken,
+        smtpConfig,
       };
     }),
   );
 
-  if (!result.sent) {
+  const emailResult = await sendAuthTransactionalEmail({
+    to: BOOTSTRAP_EMAIL,
+    fullName: 'Administrateur Resto’MAX',
+    type: 'SUPERADMIN_BOOTSTRAP',
+    actionUrl:
+      `${cleanBaseUrl}/activation-superadmin?token=${encodeURIComponent(prepared.rawToken)}`,
+    tokenCode: prepared.rawToken,
+    smtpConfig: prepared.smtpConfig,
+  });
+
+  if (!emailResult.dispatched) {
+    await runWithBypassRls(() =>
+      withTransaction(async (trx) => {
+        await authRepository.invalidateUnusedAuthTokens(
+          prepared.userId,
+          'SUPERADMIN_BOOTSTRAP',
+          trx,
+        );
+      }),
+    );
+
     throw new AppError(
       503,
-      `E-mail d’activation non envoyé (${result.emailStatus}). Vérifiez la configuration SMTP puis réessayez.`,
+      `E-mail non envoyé (${emailResult.status}). Vérifiez le SMTP puis réessayez.`,
     );
   }
 
   return {
     ok: true,
     message: 'Le lien d’activation a été envoyé à l’adresse autorisée.',
-    emailStatus: result.emailStatus,
+    emailStatus: emailResult.status,
   };
 }
