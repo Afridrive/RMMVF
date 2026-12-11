@@ -33,6 +33,9 @@ test('1. Supabase DB URL detection & automatic strict SSL config in Knex', () =>
   try {
     const cfg = buildPostgresKnexConfig(supabaseUrl);
     assert.equal(cfg.client, 'pg');
+    assert.equal((cfg.pool as { propagateCreateError?: boolean }).propagateCreateError, true);
+    assert.equal((cfg.pool as { acquireTimeoutMillis?: number }).acquireTimeoutMillis, 10_000);
+    assert.equal((cfg.connection as { connectionTimeoutMillis?: number }).connectionTimeoutMillis, 8_000);
     assert.deepEqual(
       (cfg.connection as { ssl: unknown }).ssl,
       { rejectUnauthorized: true },
