@@ -28,12 +28,12 @@ function isValidBootstrapToken(token: string): boolean {
 function isPendingBootstrapUser(user: any): boolean {
   return Boolean(
     user &&
-    String(user.email || '').toLowerCase() === BOOTSTRAP_EMAIL &&
-    user.global_role === 'USER' &&
-    user.role !== 'SUPER_ADMIN' &&
-    !user.tenant_id &&
-    Boolean(user.activation_pending) &&
-    user.status === 'ACTIVE',
+      String(user.email || '').toLowerCase() === BOOTSTRAP_EMAIL &&
+      user.global_role === 'USER' &&
+      user.role !== 'SUPER_ADMIN' &&
+      !user.tenant_id &&
+      Boolean(user.activation_pending) &&
+      user.status === 'ACTIVE',
   );
 }
 
@@ -58,7 +58,10 @@ export async function requestInitialSuperAdminActivation(
     !/^https:\/\//i.test(cleanBaseUrl) &&
     process.env.NODE_ENV === 'production'
   ) {
-    throw new AppError(500, 'URL HTTPS de l’application non configurée.');
+    throw new AppError(
+      500,
+      'URL HTTPS de l’application non configurée.',
+    );
   }
 
   const prepared = await runWithBypassRls(() =>
@@ -110,7 +113,6 @@ export async function requestInitialSuperAdminActivation(
           );
         }
 
-        // Une nouvelle demande impose une nouvelle validation e-mail.
         await trx('users')
           .where({ id: user.id })
           .update({
@@ -172,7 +174,10 @@ export async function requestInitialSuperAdminActivation(
       );
 
       const smtpConfig =
-        await authRepository.resolveTransactionalSmtpConfig(undefined, trx);
+        await authRepository.resolveTransactionalSmtpConfig(
+          undefined,
+          trx,
+        );
 
       await recordAudit(trx, {
         actorUserId: null,
@@ -182,7 +187,8 @@ export async function requestInitialSuperAdminActivation(
         action: 'SUPERADMIN_BOOTSTRAP_REQUESTED',
         targetType: 'USER',
         targetId: user.id,
-        details: 'Compte initial en attente ; validation e-mail obligatoire.',
+        details:
+          'Compte initial en attente ; validation e-mail obligatoire.',
       });
 
       return {
@@ -230,12 +236,14 @@ export async function requestInitialSuperAdminActivation(
 
 /**
  * Vérifie un lien d'activation sans modifier le compte.
- * Ne révèle aucune information sur les comptes non autorisés.
  */
 export async function validateInitialSuperAdminActivation(
   rawToken: string,
 ) {
-  const token = typeof rawToken === 'string' ? rawToken.trim().toLowerCase() : '';
+  const token =
+    typeof rawToken === 'string'
+      ? rawToken.trim().toLowerCase()
+      : '';
 
   if (!isValidBootstrapToken(token)) {
     return { valid: false };
@@ -256,7 +264,13 @@ export async function validateInitialSuperAdminActivation(
           token_hash: hashAuthToken(token),
           token_type: 'SUPERADMIN_BOOTSTRAP',
         })
-        .first('id', 'user_id', 'email', 'expires_at', 'used_at');
+        .first(
+          'id',
+          'user_id',
+          'email',
+          'expires_at',
+          'used_at',
+        );
 
       if (
         !record ||
@@ -274,7 +288,16 @@ export async function validateInitialSuperAdminActivation(
 
       const user = await trx('users')
         .where({ id: record.user_id })
-        .first('id', 'email', 'full_name', 'global_role', 'role', 'tenant_id', 'activation_pending', 'status');
+        .first(
+          'id',
+          'email',
+          'full_name',
+          'global_role',
+          'role',
+          'tenant_id',
+          'activation_pending',
+          'status',
+        );
 
       if (!isPendingBootstrapUser(user)) {
         return { valid: false };
@@ -292,9 +315,9 @@ export async function validateInitialSuperAdminActivation(
 /**
  * Active le premier Super-admin.
  *
- * Le verrouillage de la ligne singleton sérialise les activations concurrentes.
- * Le rôle, le jeton, l'état permanent et l'audit sont modifiés dans
- * une seule transaction : aucune activation partielle n'est possible.
+ * Le verrouillage de la ligne singleton sérialise les activations.
+ * Le rôle, le jeton, l'état permanent et l'audit sont modifiés
+ * dans une seule transaction.
  */
 export async function activateInitialSuperAdmin(
   body: Record<string, unknown>,
@@ -327,7 +350,7 @@ export async function activateInitialSuperAdmin(
     );
   }
 
-  // Le calcul coûteux du hash est effectué avant le verrouillage transactionnel.
+  // Calcul du hash avant le verrouillage transactionnel.
   const passwordHash = bcrypt.hashSync(newPassword, 12);
   const now = new Date().toISOString();
 
@@ -343,7 +366,10 @@ export async function activateInitialSuperAdmin(
       const state = await stateQuery.first();
 
       if (!state || state.completed_at || state.super_admin_user_id) {
-        throw new AppError(409, 'La procédure de premier Super-admin est déjà terminée.');
+        throw new AppError(
+          409,
+          'La procédure de premier Super-admin est déjà terminée.',
+        );
       }
 
       const existingAdmin = await trx('users')
@@ -354,11 +380,10 @@ export async function activateInitialSuperAdmin(
         throw new AppError(409, 'Un Super-admin existe déjà.');
       }
 
-      const tokenQuery = trx('auth_tokens')
-        .where({
-          token_hash: hashAuthToken(token),
-          token_type: 'SUPERADMIN_BOOTSTRAP',
-        });
+      const tokenQuery = trx('auth_tokens').where({
+        token_hash: hashAuthToken(token),
+        token_type: 'SUPERADMIN_BOOTSTRAP',
+      });
 
       if (getDbClientType(trx) === 'pg') {
         tokenQuery.forUpdate();
@@ -398,7 +423,7 @@ export async function activateInitialSuperAdmin(
         throw new AppError(409, 'Le compte ne peut plus être activé.');
       }
 
-      // Attribution des privilèges uniquement après validation du jeton.
+      // Attribution des privilèges après validation du jeton.
       const updatedUsers = await trx('users')
         .where({
           id: user.id,
@@ -420,7 +445,10 @@ export async function activateInitialSuperAdmin(
         });
 
       if (Number(updatedUsers) !== 1) {
-        throw new AppError(409, 'Le compte a changé et ne peut plus être activé.');
+        throw new AppError(
+          409,
+          'Le compte a changé et ne peut plus être activé.',
+        );
       }
 
       await authRepository.markAuthTokenUsed(record.id, trx);
@@ -443,7 +471,10 @@ export async function activateInitialSuperAdmin(
         });
 
       if (Number(completed) !== 1) {
-        throw new AppError(409, 'La procédure de bootstrap est déjà verrouillée.');
+        throw new AppError(
+          409,
+          'La procédure de bootstrap est déjà verrouillée.',
+        );
       }
 
       await recordAudit(trx, {
@@ -454,7 +485,8 @@ export async function activateInitialSuperAdmin(
         action: 'INITIAL_SUPERADMIN_ACTIVATED',
         targetType: 'USER',
         targetId: user.id,
-        details: 'Premier Super-admin activé après validation du jeton e-mail.',
+        details:
+          'Premier Super-admin activé après validation du jeton e-mail.',
       });
 
       return user.id;
@@ -463,7 +495,8 @@ export async function activateInitialSuperAdmin(
 
   return {
     ok: true,
-    message: 'Votre compte Super-admin est activé. Vous pouvez maintenant vous connecter.',
+    message:
+      'Votre compte Super-admin est activé. Vous pouvez maintenant vous connecter.',
     userId: activatedUserId,
   };
 }
