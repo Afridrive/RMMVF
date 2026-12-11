@@ -291,6 +291,7 @@ test(
               id,
               name,
               slug,
+              email: `${slug}@restomax.invalid`,
               status: 'ACTIVE',
               created_at: nowIso,
             });
