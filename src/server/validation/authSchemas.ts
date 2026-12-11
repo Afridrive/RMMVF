@@ -1,3 +1,4 @@
+
 import { z } from 'zod';
 
 const emailSchema = z
@@ -10,7 +11,10 @@ const emailSchema = z
 const pinSchema = z
   .string()
   .trim()
-  .regex(/^\d{4,6}$/, 'Le code PIN doit contenir entre 4 et 6 chiffres.');
+  .regex(
+    /^\d{4,6}$/,
+    'Le code PIN doit contenir entre 4 et 6 chiffres.',
+  );
 
 const loginIdentifierSchema = z
   .string({ message: 'Identifiant ou adresse e-mail requis.' })
@@ -30,7 +34,13 @@ export const loginSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    const raw = (val.identifier ?? val.email ?? val.username ?? '').trim();
+    const raw = (
+      val.identifier ??
+      val.email ??
+      val.username ??
+      ''
+    ).trim();
+
     if (!raw) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -39,6 +49,7 @@ export const loginSchema = z
       });
       return;
     }
+
     if (raw.includes('@')) {
       if (!z.string().email().safeParse(raw).success) {
         ctx.addIssue({
@@ -172,17 +183,22 @@ export const activateStaffSchema = z
       .string({ message: 'Mot de passe personnel requis.' })
       .min(8, 'Le mot de passe doit contenir au moins 8 caractères.')
       .max(200),
-    pin: z
-      .union([pinSchema, z.literal('')])
-      .optional(),
+    pin: z.union([pinSchema, z.literal('')]).optional(),
   })
   .strict();
+
+/**
+ * Validation stricte de l'activation du premier Super-admin.
+ */
 export const activateInitialSuperAdminSchema = z
   .object({
     token: z
       .string({ message: 'Jeton d’activation requis.' })
       .trim()
-      .regex(/^[a-f0-9]{48}$/i, 'Jeton d’activation invalide.'),
+      .regex(
+        /^[a-f0-9]{48}$/i,
+        'Jeton d’activation invalide.',
+      ),
     newPassword: z
       .string({ message: 'Mot de passe requis.' })
       .min(12, 'Le mot de passe doit contenir au moins 12 caractères.')
