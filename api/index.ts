@@ -7,7 +7,8 @@ export default async function handler(
   try {
     // Le code serveur TypeScript est précompilé par esbuild au build Vercel.
     // L'import dynamique permet de capturer aussi les erreurs de chargement du bundle.
-    const { default: serverlessHandler } = await import('../dist-server/api-handler.js');
+    const bundledHandlerPath = '../dist-server/api-handler.js';
+    const { default: serverlessHandler } = await import(bundledHandlerPath);
     return await serverlessHandler(req, res);
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
