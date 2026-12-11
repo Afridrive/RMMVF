@@ -346,6 +346,7 @@ test(
           subtotal_xof: 5000,
           total_xof: 5000,
           created_at: nowIso,
+          updated_at: nowIso,
         });
       }, db);
 
@@ -366,6 +367,7 @@ test(
           subtotal_xof: 8000,
           total_xof: 8000,
           created_at: nowIso,
+          updated_at: nowIso,
         });
       }, db);
 
@@ -402,6 +404,7 @@ test(
               subtotal_xof: 1000,
               total_xof: 1000,
               created_at: nowIso,
+              updated_at: nowIso,
             }),
           ),
           /row-level security|policy/i,
