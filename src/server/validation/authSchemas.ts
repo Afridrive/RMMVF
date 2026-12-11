@@ -177,3 +177,19 @@ export const activateStaffSchema = z
       .optional(),
   })
   .strict();
+export const activateInitialSuperAdminSchema = z
+  .object({
+    token: z
+      .string({ message: 'Jeton d’activation requis.' })
+      .trim()
+      .regex(/^[a-f0-9]{48}$/i, 'Jeton d’activation invalide.'),
+    newPassword: z
+      .string({ message: 'Mot de passe requis.' })
+      .min(12, 'Le mot de passe doit contenir au moins 12 caractères.')
+      .max(200)
+      .regex(/[a-z]/, 'Ajoutez une lettre minuscule.')
+      .regex(/[A-Z]/, 'Ajoutez une lettre majuscule.')
+      .regex(/[0-9]/, 'Ajoutez un chiffre.')
+      .regex(/[^A-Za-z0-9]/, 'Ajoutez un caractère spécial.'),
+  })
+  .strict();
