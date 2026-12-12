@@ -1376,42 +1376,42 @@ export async function getAccountingWorkspace(
       : undefined;
 
   return withTransaction(async (trx) => {
-  const accounts = await ensureDefaultChartOfAccounts(rid, trx);
-  const accountById = new Map(accounts.map((a) => [a.id, a]));
-
-  const entriesQb = trx('accounting_entries')
-    .select('*')
-    .where('restaurant_id', rid);
-  if (startDate) entriesQb.andWhere('entry_date', '>=', startDate);
-  if (endDate) entriesQb.andWhere('entry_date', '<=', endDate);
-  if (journalFilter) entriesQb.andWhere('journal_code', journalFilter);
-
-  const entryRows = (await entriesQb
-    .orderBy('entry_date', 'desc')
-    .orderBy('created_at', 'desc')
-    .limit(400)) as Array<Record<string, unknown>>;
-
-  const entryIds = entryRows.map((e) => String(e.id));
-  const linesByEntry = new Map<string, AccountingEntryLine[]>();
-  if (entryIds.length > 0) {
-    const lineRows = (await trx('accounting_entry_lines')
+    const accounts = await ensureDefaultChartOfAccounts(rid, trx);
+    const accountById = new Map(accounts.map((a) => [a.id, a]));
+  
+    const entriesQb = trx('accounting_entries')
       .select('*')
-      .where('restaurant_id', rid)
-      .whereIn('entry_id', entryIds)
-      .orderBy('line_order', 'asc')) as Array<Record<string, unknown>>;
-    for (const ln of lineRows) {
-      const eid = String(ln.entry_id);
-      const bucket = linesByEntry.get(eid) || [];
-      bucket.push({
-        id: String(ln.id),
-        entryId: eid,
-        accountId: String(ln.account_id),
-        accountCode: String(ln.account_code),
-        accountLabel: String(ln.account_label),
-        label: String(ln.label || ''),
-        debitXof: Number(ln.debit_xof || 0),
-        creditXof: Number(ln.credit_xof || 0),
-        lineOrder: Number(ln.line_order || 0),
+      .where('restaurant_id', rid);
+    if (startDate) entriesQb.andWhere('entry_date', '>=', startDate);
+    if (endDate) entriesQb.andWhere('entry_date', '<=', endDate);
+    if (journalFilter) entriesQb.andWhere('journal_code', journalFilter);
+  
+    const entryRows = (await entriesQb
+      .orderBy('entry_date', 'desc')
+      .orderBy('created_at', 'desc')
+      .limit(400)) as Array<Record<string, unknown>>;
+  
+    const entryIds = entryRows.map((e) => String(e.id));
+    const linesByEntry = new Map<string, AccountingEntryLine[]>();
+    if (entryIds.length > 0) {
+      const lineRows = (await trx('accounting_entry_lines')
+        .select('*')
+        .where('restaurant_id', rid)
+        .whereIn('entry_id', entryIds)
+        .orderBy('line_order', 'asc')) as Array<Record<string, unknown>>;
+      for (const ln of lineRows) {
+        const eid = String(ln.entry_id);
+        const bucket = linesByEntry.get(eid) || [];
+        bucket.push({
+          id: String(ln.id),
+          entryId: eid,
+          accountId: String(ln.account_id),
+          accountCode: String(ln.account_code),
+          accountLabel: String(ln.account_label),
+          label: String(ln.label || ''),
+          debitXof: Number(ln.debit_xof || 0),
+          creditXof: Number(ln.credit_xof || 0),
+          lineOrder: Number(ln.line_order || 0),
       });
       linesByEntry.set(eid, bucket);
     }
