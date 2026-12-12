@@ -7,6 +7,7 @@ export type AuthTokenType =
   | 'PASSWORD_RESET'
   | 'EMAIL_VERIFY'
   | 'STAFF_INVITE'
+  | 'OWNER_ACTIVATION'
   | 'SUPERADMIN_BOOTSTRAP';
 
 export class AuthRepository extends BaseRepository {
@@ -555,6 +556,72 @@ export class AuthRepository extends BaseRepository {
       .where({ user_id: userId, token_type: tokenType })
       .whereNull('used_at')
       .update({ used_at: new Date().toISOString() });
+  }
+
+  async findOwnerActivationContext(userId: string, trx?: Knex | Knex.Transaction) {
+    return (await this.kx(trx)('users as u')
+      .join('restaurant_members as rm', 'rm.user_id', 'u.id')
+      .join('restaurants as r', 'r.id', 'rm.restaurant_id')
+      .select(
+        'u.id as userId',
+        'u.email',
+        'u.full_name as fullName',
+        'u.status as userStatus',
+        'u.activation_pending as activationPending',
+        'u.email_verified as emailVerified',
+        'rm.id as membershipId',
+        'rm.role',
+        'rm.status as memberStatus',
+        'rm.restaurant_id as restaurantId',
+        'r.name as restaurantName',
+        'r.status as restaurantStatus',
+        'r.deleted_at as restaurantDeletedAt',
+      )
+      .where('u.id', userId)
+      .andWhere('rm.role', 'OWNER')
+      .orderBy('rm.created_at', 'asc')
+      .first()) as {
+        userId: string;
+        email: string | null;
+        fullName: string;
+        userStatus: string;
+        activationPending: number | boolean | null;
+        emailVerified: number | boolean;
+        membershipId: string;
+        role: string;
+        memberStatus: string;
+        restaurantId: string;
+        restaurantName: string;
+        restaurantStatus: string;
+        restaurantDeletedAt: string | null;
+      } | undefined;
+  }
+
+  async activateOwnerAccount(
+    params: { userId: string; membershipId: string; passwordHash: string },
+    trx: Knex | Knex.Transaction,
+  ) {
+    const conn = this.kx(trx);
+    const now = new Date().toISOString();
+    const updated = await conn('users')
+      .where({ id: params.userId, status: 'ACTIVE' })
+      .where('activation_pending', 1)
+      .where('email_verified', 0)
+      .update({
+        password_hash: params.passwordHash,
+        activation_pending: 0,
+        email_verified: 1,
+        email_verified_at: now,
+        activated_at: now,
+        token_version: conn.raw('token_version + 1'),
+        updated_at: now,
+      });
+    if (updated !== 1) return false;
+    const membershipUpdated = await conn('restaurant_members')
+      .where({ id: params.membershipId, user_id: params.userId, role: 'OWNER', status: 'PENDING' })
+      .update({ status: 'ACTIVE' });
+    if (membershipUpdated !== 1) return false;
+    return true;
   }
 
   async findStaffInviteContext(userId: string, trx?: Knex | Knex.Transaction) {
