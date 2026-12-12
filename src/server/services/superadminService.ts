@@ -264,7 +264,6 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       throw new AppError(500, 'Erreur création restaurant.');
     }
 
-    if (!owner) throw new AppError(500, 'Invitation propriétaire introuvable après verrouillage.');
     const cleanBase = (baseUrl || process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
     const smtpConfig = await resolvePlatformSmtpConfig();
     const emailPayload = {
@@ -338,6 +337,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       });
     });
 
+    if (!owner) throw new AppError(500, 'Invitation propriétaire introuvable après verrouillage.');
     const cleanBase = (baseUrl || process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
     const smtpConfig = await resolvePlatformSmtpConfig();
     const payload = {
