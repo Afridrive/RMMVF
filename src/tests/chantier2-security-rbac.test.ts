@@ -498,6 +498,42 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
     assert.equal(opsManagerLogin.status, 200);
     const opsManagerToken = opsManagerLogin.body.token as string;
 
+    const managerRefundDeniedByDefault = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .send({ amountXof: 1000, reason: 'RBAC test' });
+    assert.equal(managerRefundDeniedByDefault.status, 403);
+
+    const ownerDelegatesRefund = await request(app)
+      .patch(`/api/restaurant/staff/${opsManagerRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['staff:manage', 'dashboard:read', 'pos:refund'] });
+    assert.equal(ownerDelegatesRefund.status, 200);
+    const opsManagerAfterGrant = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.operations@abidjan.ci', password: 'OpsManagerSecure#2026' });
+    assert.equal(opsManagerAfterGrant.status, 200);
+    const managerRefundAfterGrant = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${opsManagerAfterGrant.body.token}`)
+      .send({ amountXof: 1000, reason: 'RBAC test' });
+    assert.equal(managerRefundAfterGrant.status, 404); // Permission passed; payment does not exist.
+
+    const ownerRevokesRefund = await request(app)
+      .patch(`/api/restaurant/staff/${opsManagerRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['staff:manage', 'dashboard:read'] });
+    assert.equal(ownerRevokesRefund.status, 200);
+    const opsManagerAfterRevoke = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.operations@abidjan.ci', password: 'OpsManagerSecure#2026' });
+    assert.equal(opsManagerAfterRevoke.status, 200);
+    const managerRefundAfterRevoke = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
+      .send({ amountXof: 1000, reason: 'RBAC test' });
+    assert.equal(managerRefundAfterRevoke.status, 403);
+
     const managerCannotCreateManager = await request(app)
       .post('/api/restaurant/staff')
       .set('Authorization', `Bearer ${opsManagerToken}`)
