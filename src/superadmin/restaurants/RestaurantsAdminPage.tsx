@@ -2,13 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Building2,
-  Check,
-  Copy,
-  KeyRound,
   Plus,
   Search,
   ShieldAlert,
-  X,
 } from 'lucide-react';
 import { SuperAdminLayout } from '../SuperAdminLayout';
 import { apiFetch } from '../../services/api';
@@ -18,13 +14,6 @@ import type { Plan, Restaurant } from '../../types';
 
 type StatusFilter = 'ALL' | 'ACTIVE' | 'TRIAL' | 'SUSPENDED' | 'DELETED';
 
-interface CreatedCreds {
-  restaurantName: string;
-  ownerEmail: string;
-  tempPassword: string;
-  emailStatus?: string;
-  previewResetToken?: string;
-}
 
 export function RestaurantsAdminPage() {
   const { t } = useTranslation();
@@ -36,8 +25,6 @@ export function RestaurantsAdminPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
 
   const [showAdd, setShowAdd] = useState(false);
-  const [createdCreds, setCreatedCreds] = useState<CreatedCreds | null>(null);
-  const [copiedPwd, setCopiedPwd] = useState(false);
 
   const [selected, setSelected] = useState<Restaurant | null>(null);
   const [modalTab, setModalTab] = useState<'INFO' | 'SUB' | 'STATUS'>('INFO');
@@ -120,26 +107,16 @@ export function RestaurantsAdminPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await apiFetch<{
+      await apiFetch<{
         id: string;
-        tempPassword?: string;
+        ownerActivation: 'PENDING';
+        invitationExpiresAt: string;
         emailStatus?: string;
-        previewResetToken?: string;
       }>('/api/superadmin/restaurants', {
         method: 'POST',
         body: JSON.stringify(form),
       });
-      notify(t('superadminPages.restaurants.createdToast'), 'success');
-      if (res.tempPassword) {
-        setCreatedCreds({
-          restaurantName: form.name,
-          ownerEmail: form.ownerEmail,
-          tempPassword: res.tempPassword,
-          emailStatus: res.emailStatus,
-          previewResetToken: res.previewResetToken,
-        });
-        setCopiedPwd(false);
-      }
+      notify('Restaurant créé. Une invitation sécurisée a été envoyée au propriétaire (validité 30 minutes).', 'success');
       setShowAdd(false);
       setForm({
         name: '',
@@ -473,78 +450,6 @@ export function RestaurantsAdminPage() {
           </div>
         </div>
       </div>
-
-      {/* Onboarding Credentials Modal */}
-      {createdCreds && (
-        <div className="fixed inset-0 z-50 bg-[#0B1220]/70 flex items-center justify-center p-4">
-          <div className="bg-[var(--rm-surface)] rounded-2xl border border-[var(--rm-border)] max-w-md w-full p-6 space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-5 h-5 text-[#14B8A6]" />
-                <h3 className="text-base font-bold text-[var(--rm-ink)]">
-                  Accès propriétaire générés
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCreatedCreds(null)}
-                className="text-[var(--rm-ink-muted)] hover:text-[var(--rm-ink)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-[var(--rm-ink-muted)]">
-              L’établissement <strong>{createdCreds.restaurantName}</strong> est créé avec un mot de passe temporaire unique (non stocké en clair). Transmettez-le au gérant ou invitez-le à définir son mot de passe via le lien envoyé.
-            </p>
-            <div className="bg-[var(--rm-surface-muted)] rounded-xl p-3.5 space-y-2 text-xs">
-              <p>
-                <span className="text-[var(--rm-ink-muted)]">E-mail :</span>{' '}
-                <strong className="font-mono text-[var(--rm-ink)]">
-                  {createdCreds.ownerEmail}
-                </strong>
-              </p>
-              <div className="flex items-center justify-between gap-2">
-                <span>
-                  <span className="text-[var(--rm-ink-muted)]">
-                    Mot de passe temporaire :
-                  </span>{' '}
-                  <strong className="font-mono text-[var(--rm-ink)]">
-                    {createdCreds.tempPassword}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(createdCreds.tempPassword);
-                    setCopiedPwd(true);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--rm-border)] text-[11px] font-semibold cursor-pointer"
-                >
-                  {copiedPwd ? (
-                    <Check className="w-3 h-3 text-[#14B8A6]" />
-                  ) : (
-                    <Copy className="w-3 h-3" />
-                  )}
-                  <span>{copiedPwd ? 'Copié' : 'Copier'}</span>
-                </button>
-              </div>
-              {createdCreds.previewResetToken && (
-                <p className="text-[11px] text-[var(--rm-ink-muted)] break-all pt-1 border-t border-[var(--rm-border-subtle)]">
-                  Jeton réinitialisation (aperçu sans SMTP) :{' '}
-                  <span className="font-mono">{createdCreds.previewResetToken}</span>
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setCreatedCreds(null)}
-              className="w-full py-2 rounded-lg bg-[#FF8738] hover:bg-[#F07322] text-white text-xs font-semibold cursor-pointer"
-            >
-              Fermer
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Restaurant Manage Modal */}
       {selected && (
