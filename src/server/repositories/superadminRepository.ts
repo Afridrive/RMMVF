@@ -476,6 +476,7 @@ export class SuperadminRepository extends BaseRepository {
       phone: params.phone,
       city: params.city,
       status: 'ACTIVE',
+      owner_activation_pending: true,
       created_at: params.now,
     });
 
