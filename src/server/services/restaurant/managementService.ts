@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
-import { generateId, getKnex, withTransaction } from '../../db.ts';
+import { createHash } from 'node:crypto';
+import { generateId, getDbClientType, getKnex, withTransaction } from '../../db.ts';
 import { type AuthContext, recordAudit } from '../../auth.ts';
 import { AppError } from '../errors.ts';
 import { assertTenantId, parseDateFilter } from './shared.ts';
@@ -840,145 +841,280 @@ export async function updateSupplier(auth: AuthContext, id: string, body: Record
 export async function recordSupplierPayment(auth: AuthContext, body: Record<string, unknown>) {
   const rid = auth.restaurantId!;
   assertTenantId(rid);
-  const purchaseOrderId = typeof body.purchaseOrderId === 'string' && body.purchaseOrderId.trim() ? body.purchaseOrderId.trim() : null;
-  const supplierIdInput = typeof body.supplierId === 'string' && body.supplierId.trim() ? body.supplierId.trim() : null;
-  const treasuryAccountId = typeof body.treasuryAccountId === 'string' && body.treasuryAccountId.trim() ? body.treasuryAccountId.trim() : null;
-  const paymentMethod = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim().toUpperCase() : 'CASH';
+  const idempotencyKey =
+    typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+  if (!/^[A-Za-z0-9._:-]{16,120}$/.test(idempotencyKey)) {
+    throw new AppError(400, 'Une clé d’idempotence valide est obligatoire pour ce règlement.');
+  }
+
+  const purchaseOrderId =
+    typeof body.purchaseOrderId === 'string' && body.purchaseOrderId.trim()
+      ? body.purchaseOrderId.trim()
+      : null;
+  const supplierIdInput =
+    typeof body.supplierId === 'string' && body.supplierId.trim()
+      ? body.supplierId.trim()
+      : null;
+  const supplierNameInput =
+    typeof body.supplierName === 'string' ? body.supplierName.trim() : '';
+  const treasuryAccountId =
+    typeof body.treasuryAccountId === 'string' && body.treasuryAccountId.trim()
+      ? body.treasuryAccountId.trim()
+      : null;
+  const paymentMethod =
+    typeof body.paymentMethod === 'string' && body.paymentMethod.trim()
+      ? body.paymentMethod.trim().toUpperCase()
+      : 'CASH';
   const amountXof = Math.round(Number(body.amountXof || 0));
   const reference = typeof body.reference === 'string' ? body.reference.trim() : '';
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
-  const paidAt =
+  const paidAtInput =
     typeof body.paidAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(body.paidAt.trim())
       ? body.paidAt.trim().slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      : null;
+  const paidAt = paidAtInput || new Date().toISOString().slice(0, 10);
 
   if (!Number.isFinite(amountXof) || amountXof <= 0) {
     throw new AppError(400, 'Montant de règlement fournisseur positif requis.');
   }
 
-  return withTransaction(async (trx) => {
-    let resolvedSupplierId = supplierIdInput;
-    let resolvedSupplierName = typeof body.supplierName === 'string' ? body.supplierName.trim() : '';
-    let poNumber = '';
-
-    if (purchaseOrderId) {
-      const po = (await trx('purchase_orders')
-        .select('id', 'po_number', 'supplier_id', 'supplier_name', 'status', 'total_cost_xof', 'paid_amount_xof')
-        .where({ id: purchaseOrderId, restaurant_id: rid })
-        .first()) as Record<string, unknown> | undefined;
-      if (!po) throw new AppError(404, 'Bon de commande fournisseur introuvable.');
-      if (po.status !== 'RECEIVED') {
-        throw new AppError(409, 'Seul un bon de commande réceptionné peut faire l’objet d’un règlement.');
-      }
-      const totalCost = Math.max(0, Number(po.total_cost_xof || 0));
-      const alreadyPaid = Math.max(0, Number(po.paid_amount_xof || 0));
-      const remaining = Math.max(0, totalCost - alreadyPaid);
-      if (remaining <= 0) throw new AppError(409, 'Ce bon de commande est déjà intégralement réglé.');
-      if (amountXof > remaining) {
-        throw new AppError(400, `Le montant dépasse le solde fournisseur restant (${remaining} FCFA).`);
-      }
-
-      const nextPaid = alreadyPaid + amountXof;
-      const nextPayStatus = nextPaid >= totalCost ? 'PAID' : 'PARTIAL';
-      await trx('purchase_orders')
-        .where({ id: purchaseOrderId, restaurant_id: rid })
-        .update({
-          paid_amount_xof: nextPaid,
-          payment_status: nextPayStatus,
-          updated_at: new Date().toISOString(),
-        });
-
-      poNumber = String(po.po_number);
-      resolvedSupplierId = po.supplier_id ? String(po.supplier_id) : resolvedSupplierId;
-      resolvedSupplierName = String(po.supplier_name || resolvedSupplierName);
-
-      // Mark shadow PO expense as PAID when fully settled
-      if (nextPayStatus === 'PAID') {
-        await trx('expenses')
-          .where({ restaurant_id: rid, purchase_order_id: purchaseOrderId })
-          .update({ status: 'PAID' });
-      }
-    } else if (resolvedSupplierId) {
-      const sup = (await trx('suppliers')
-        .select('id', 'name')
-        .where({ id: resolvedSupplierId, restaurant_id: rid })
-        .first()) as { id: string; name: string } | undefined;
-      if (!sup) throw new AppError(404, 'Fournisseur introuvable.');
-      resolvedSupplierName = sup.name;
-    }
-
-    if (!resolvedSupplierName) {
-      throw new AppError(400, 'Fournisseur ou bon de commande requis.');
-    }
-
-    const { accountId } = await recordTreasuryMovementTx(
-      {
-        rid,
+  const requestHash = createHash('sha256')
+    .update(
+      JSON.stringify({
+        purchaseOrderId,
+        supplierId: supplierIdInput,
+        supplierName: supplierNameInput,
         treasuryAccountId,
         paymentMethod,
-        direction: 'OUT',
         amountXof,
-        category: 'SUPPLIER_PAYMENT',
-        label: poNumber
-          ? `Règlement ${resolvedSupplierName} (${poNumber})`
-          : `Règlement fournisseur ${resolvedSupplierName}`,
-        reference: reference || poNumber,
-        sourceType: 'SUPPLIER_PAYMENT',
-        sourceId: null, // assigned after insert below
-        createdByUserId: auth.userId,
-        movementDate: paidAt,
-      },
-      trx,
+        reference: reference.slice(0, 80),
+        notes: notes.slice(0, 500),
+        paidAt: paidAtInput,
+      }),
+    )
+    .digest('hex');
+
+  const replayExisting = (row: Record<string, unknown>) => {
+    if (String(row.request_hash || '') !== requestHash) {
+      throw new AppError(
+        409,
+        'Cette clé d’idempotence a déjà été utilisée avec un contenu différent.',
+      );
+    }
+    return {
+      id: String(row.id),
+      amountXof: Number(row.amount_xof || 0),
+      supplierName: String(row.supplier_name || ''),
+      idempotentReplay: true,
+    };
+  };
+
+  const findExisting = () =>
+    withTransaction(async (trx) =>
+      (await trx('supplier_payments')
+        .select('id', 'amount_xof', 'supplier_name', 'request_hash')
+        .where({ restaurant_id: rid, idempotency_key: idempotencyKey })
+        .first()) as Record<string, unknown> | undefined,
     );
 
-    const spId = generateId('spay');
-    const now = new Date().toISOString();
-    await trx('supplier_payments').insert({
-      id: spId,
-      restaurant_id: rid,
-      supplier_id: resolvedSupplierId,
-      purchase_order_id: purchaseOrderId,
-      supplier_name: resolvedSupplierName,
-      treasury_account_id: accountId,
-      payment_method: paymentMethod,
-      amount_xof: amountXof,
-      reference: reference.slice(0, 80),
-      notes: notes.slice(0, 500),
-      paid_at: paidAt,
-      created_by_user_id: auth.userId,
-      created_at: now,
-    });
+  try {
+    return await withTransaction(async (trx) => {
+      const existing = (await trx('supplier_payments')
+        .select('id', 'amount_xof', 'supplier_name', 'request_hash')
+        .where({ restaurant_id: rid, idempotency_key: idempotencyKey })
+        .first()) as Record<string, unknown> | undefined;
+      if (existing) return replayExisting(existing);
 
-    // Attach source_id to the just-created movement for idempotency tracking
-    await trx('treasury_movements')
-      .where({
+      let resolvedSupplierId = supplierIdInput;
+      let resolvedSupplierName = supplierNameInput;
+      let poNumber = '';
+
+      if (purchaseOrderId) {
+        const poQuery = trx('purchase_orders')
+          .select(
+            'id',
+            'po_number',
+            'supplier_id',
+            'supplier_name',
+            'status',
+            'total_cost_xof',
+            'paid_amount_xof',
+          )
+          .where({ id: purchaseOrderId, restaurant_id: rid });
+        if (getDbClientType(trx) === 'pg') poQuery.forUpdate();
+
+        const po = (await poQuery.first()) as Record<string, unknown> | undefined;
+        if (!po) throw new AppError(404, 'Bon de commande fournisseur introuvable.');
+
+        // A second request with the same key may have committed while this request
+        // was waiting for the purchase-order row lock.
+        const replayAfterLock = (await trx('supplier_payments')
+          .select('id', 'amount_xof', 'supplier_name', 'request_hash')
+          .where({ restaurant_id: rid, idempotency_key: idempotencyKey })
+          .first()) as Record<string, unknown> | undefined;
+        if (replayAfterLock) return replayExisting(replayAfterLock);
+
+        if (po.status !== 'RECEIVED') {
+          throw new AppError(
+            409,
+            'Seul un bon de commande réceptionné peut faire l’objet d’un règlement.',
+          );
+        }
+        const totalCost = Math.max(0, Number(po.total_cost_xof || 0));
+        const alreadyPaid = Math.max(0, Number(po.paid_amount_xof || 0));
+        const remaining = Math.max(0, totalCost - alreadyPaid);
+        if (remaining <= 0) {
+          throw new AppError(409, 'Ce bon de commande est déjà intégralement réglé.');
+        }
+        if (amountXof > remaining) {
+          throw new AppError(
+            400,
+            'Le montant dépasse le solde fournisseur restant (' + remaining + ' FCFA).',
+          );
+        }
+
+        const nextPaid = alreadyPaid + amountXof;
+        const nextPayStatus = nextPaid >= totalCost ? 'PAID' : 'PARTIAL';
+        const updated = await trx('purchase_orders')
+          .where({ id: purchaseOrderId, restaurant_id: rid })
+          .where('paid_amount_xof', alreadyPaid)
+          .update({
+            paid_amount_xof: nextPaid,
+            payment_status: nextPayStatus,
+            updated_at: new Date().toISOString(),
+          });
+        if (Number(updated) !== 1) {
+          throw new AppError(
+            409,
+            'Le solde du bon de commande vient d’être modifié. Actualisez-le puis réessayez.',
+          );
+        }
+
+        poNumber = String(po.po_number || '');
+        resolvedSupplierId = po.supplier_id ? String(po.supplier_id) : resolvedSupplierId;
+        resolvedSupplierName = String(po.supplier_name || resolvedSupplierName);
+
+        if (nextPayStatus === 'PAID') {
+          await trx('expenses')
+            .where({ restaurant_id: rid, purchase_order_id: purchaseOrderId })
+            .update({ status: 'PAID' });
+        }
+      } else if (resolvedSupplierId) {
+        const sup = (await trx('suppliers')
+          .select('id', 'name')
+          .where({ id: resolvedSupplierId, restaurant_id: rid })
+          .first()) as { id: string; name: string } | undefined;
+        if (!sup) throw new AppError(404, 'Fournisseur introuvable.');
+        resolvedSupplierName = sup.name;
+      }
+
+      if (!resolvedSupplierName) {
+        throw new AppError(400, 'Fournisseur ou bon de commande requis.');
+      }
+
+      // Generate the source ID first so the cash movement is linked atomically
+      // to this exact supplier-payment record (never via "latest unlinked movement").
+      const spId = generateId('spay');
+      const { accountId, movement } = await recordTreasuryMovementTx(
+        {
+          rid,
+          treasuryAccountId,
+          paymentMethod,
+          direction: 'OUT',
+          amountXof,
+          category: 'SUPPLIER_PAYMENT',
+          label: poNumber
+            ? 'Règlement ' + resolvedSupplierName + ' (' + poNumber + ')'
+            : 'Règlement fournisseur ' + resolvedSupplierName,
+          reference: reference || poNumber,
+          sourceType: 'SUPPLIER_PAYMENT',
+          sourceId: spId,
+          createdByUserId: auth.userId,
+          movementDate: paidAt,
+        },
+        trx,
+      );
+      if (!movement) {
+        throw new AppError(409, 'Le mouvement de trésorerie du règlement existe déjà.');
+      }
+
+      const now = new Date().toISOString();
+      await trx('supplier_payments').insert({
+        id: spId,
         restaurant_id: rid,
+        supplier_id: resolvedSupplierId,
+        purchase_order_id: purchaseOrderId,
+        supplier_name: resolvedSupplierName,
         treasury_account_id: accountId,
-        source_type: 'SUPPLIER_PAYMENT',
-      })
-      .whereNull('source_id')
-      .orderBy('created_at', 'desc')
-      .limit(1)
-      .update({ source_id: spId });
+        payment_method: paymentMethod,
+        amount_xof: amountXof,
+        reference: reference.slice(0, 80),
+        notes: notes.slice(0, 500),
+        paid_at: paidAt,
+        created_by_user_id: auth.userId,
+        created_at: now,
+        idempotency_key: idempotencyKey,
+        request_hash: requestHash,
+      });
 
-    await autoPostOperationalSourceInTx(
-      { rid, actorUserId: auth.userId, sourceType: 'SUPPLIER_PAYMENT', sourceId: spId },
-      trx,
-    );
+      await autoPostOperationalSourceInTx(
+        { rid, actorUserId: auth.userId, sourceType: 'SUPPLIER_PAYMENT', sourceId: spId },
+        trx,
+      );
 
-    await recordAudit(trx, {
-      actorUserId: auth.userId,
-      actorEmail: auth.email,
-      actorRole: auth.role,
-      restaurantId: rid,
-      action: 'SUPPLIER_PAYMENT_RECORDED',
-      targetType: 'SUPPLIER_PAYMENT',
-      targetId: spId,
-      details: `${resolvedSupplierName} · ${amountXof} FCFA${poNumber ? ` (${poNumber})` : ''}`,
+      await recordAudit(trx, {
+        actorUserId: auth.userId,
+        actorEmail: auth.email,
+        actorRole: auth.role,
+        restaurantId: rid,
+        action: 'SUPPLIER_PAYMENT_RECORDED',
+        targetType: 'SUPPLIER_PAYMENT',
+        targetId: spId,
+        details:
+          resolvedSupplierName +
+          ' · ' +
+          amountXof +
+          ' FCFA' +
+          (poNumber ? ' (' + poNumber + ')' : ''),
+      });
+
+      return {
+        id: spId,
+        amountXof,
+        supplierName: resolvedSupplierName,
+        idempotentReplay: false,
+      };
     });
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    const message = err instanceof Error ? err.message : String(err);
+    const isUniqueViolation =
+      code === '23505' ||
+      code === 'SQLITE_CONSTRAINT' ||
+      code === 'SQLITE_CONSTRAINT_UNIQUE';
+    const isDatabaseBusy =
+      code === 'SQLITE_BUSY' || /database is locked/i.test(message);
 
-    return { id: spId, amountXof, supplierName: resolvedSupplierName };
-  });
+    if (isUniqueViolation || isDatabaseBusy) {
+      try {
+        const existingAfterRace = await findExisting();
+        if (existingAfterRace) return replayExisting(existingAfterRace);
+      } catch (lookupError) {
+        if (lookupError instanceof AppError) throw lookupError;
+      }
+    }
+
+    if (isDatabaseBusy) {
+      throw new AppError(
+        409,
+        'Un autre règlement vient de modifier ce bon de commande. Actualisez le solde puis réessayez.',
+      );
+    }
+    throw err;
+  }
 }
 
 // ── 3. PAYROLL & COMPENSATION ────────────────────────────────────────────────

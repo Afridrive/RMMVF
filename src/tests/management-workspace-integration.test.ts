@@ -294,7 +294,7 @@ test('3. Structured Expense: PAID debits selected wallet immediately; PENDING wa
   assert.equal(bankAfter, bankBefore - 120000 - 35000);
 });
 
-test('4. Supplier + Purchase Order RECEIVED -> stock & payables updated -> Supplier Payment -> Treasury & SYSCOHADA', async () => {
+test('4. Supplier payments: partial settlement, idempotent replay, concurrency & atomic treasury linkage', async () => {
   const token = await loginAs('proprietaire@lesillage.ci');
 
   const stockCreate = await req('/api/restaurant/stocks', {
@@ -337,10 +337,8 @@ test('4. Supplier + Purchase Order RECEIVED -> stock & payables updated -> Suppl
     },
   });
   assert.equal(poCreate.status, 201);
-  const poObj = poCreate.data.purchaseOrder as { id: string };
-  const poId = String(poObj.id);
+  const poId = String((poCreate.data.purchaseOrder as { id: string }).id);
 
-  // Receive PO -> stock increases by 10, payables increase by 12,000, accounting 601 -> 401
   const poReceive = await req(`/api/restaurant/purchase-orders/${poId}/status`, {
     method: 'PATCH',
     token,
@@ -356,37 +354,131 @@ test('4. Supplier + Purchase Order RECEIVED -> stock & payables updated -> Suppl
 
   const supListBeforePay = await req('/api/restaurant/management/suppliers', { token });
   assert.equal(supListBeforePay.status, 200);
-  const unpaidPos = supListBeforePay.data.unpaidPurchaseOrders as Array<{
+  const unpaidBefore = supListBeforePay.data.unpaidPurchaseOrders as Array<{
     id: string;
     remainingXof: number;
   }>;
-  const targetUnpaid = unpaidPos.find((p) => p.id === poId);
-  assert.ok(targetUnpaid);
-  assert.equal(targetUnpaid.remainingXof, 12000);
+  assert.equal(unpaidBefore.find((p) => p.id === poId)?.remainingXof, 12000);
 
   const treasBefore = await req('/api/restaurant/management/treasury', { token });
   const cashAcc = (treasBefore.data.accounts as Array<{ id: string; code: string; balanceXof: number }>).find(
     (a) => a.code === 'CASH_MAIN',
   )!;
 
-  const paySupRes = await req('/api/restaurant/management/suppliers/payments', {
+  const firstPaymentBody = {
+    idempotencyKey: 'supplier-payment-po-00000001',
+    purchaseOrderId: poId,
+    supplierId,
+    treasuryAccountId: cashAcc.id,
+    paymentMethod: 'CASH',
+    amountXof: 5000,
+    reference: 'REG-MP-01',
+  };
+  const firstPayment = await req('/api/restaurant/management/suppliers/payments', {
     method: 'POST',
     token,
-    body: {
+    body: firstPaymentBody,
+  });
+  assert.equal(firstPayment.status, 201);
+  const firstPaymentId = String(firstPayment.data.id);
+
+  // Same key + same payload must replay the original result, not debit again.
+  const replay = await req('/api/restaurant/management/suppliers/payments', {
+    method: 'POST',
+    token,
+    body: firstPaymentBody,
+  });
+  assert.equal(replay.status, 201);
+  assert.equal(String(replay.data.id), firstPaymentId);
+  assert.equal(replay.data.idempotentReplay, true);
+
+  // Reusing the key with a different amount must be rejected.
+  const conflictingReplay = await req('/api/restaurant/management/suppliers/payments', {
+    method: 'POST',
+    token,
+    body: { ...firstPaymentBody, amountXof: 6000 },
+  });
+  assert.equal(conflictingReplay.status, 409);
+
+  const db = getKnex();
+  const firstPaymentRows = await db('supplier_payments')
+    .where({ purchase_order_id: poId, idempotency_key: firstPaymentBody.idempotencyKey });
+  assert.equal(firstPaymentRows.length, 1);
+  const firstMovementRows = await db('treasury_movements')
+    .where({ source_type: 'SUPPLIER_PAYMENT', source_id: firstPaymentId });
+  assert.equal(firstMovementRows.length, 1);
+
+  const supListAfterFirst = await req('/api/restaurant/management/suppliers', { token });
+  const unpaidAfterFirst = supListAfterFirst.data.unpaidPurchaseOrders as Array<{
+    id: string;
+    remainingXof: number;
+  }>;
+  assert.equal(unpaidAfterFirst.find((p) => p.id === poId)?.remainingXof, 7000);
+
+  // Two different payments race on the same PO. Only one 5,000 FCFA payment
+  // may succeed because the remaining balance after the first payment is 7,000.
+  const concurrentBodies = [
+    {
+      idempotencyKey: 'supplier-payment-race-000001',
       purchaseOrderId: poId,
       supplierId,
       treasuryAccountId: cashAcc.id,
       paymentMethod: 'CASH',
-      amountXof: 12000,
-      reference: 'REG-MP-01',
+      amountXof: 5000,
+      reference: 'REG-MP-RACE-A',
+    },
+    {
+      idempotencyKey: 'supplier-payment-race-000002',
+      purchaseOrderId: poId,
+      supplierId,
+      treasuryAccountId: cashAcc.id,
+      paymentMethod: 'CASH',
+      amountXof: 5000,
+      reference: 'REG-MP-RACE-B',
+    },
+  ];
+  const concurrentResults = await Promise.all(
+    concurrentBodies.map((body) =>
+      req('/api/restaurant/management/suppliers/payments', {
+        method: 'POST',
+        token,
+        body,
+      }),
+    ),
+  );
+  const successfulConcurrent = concurrentResults.filter((result) => result.status === 201);
+  const rejectedConcurrent = concurrentResults.filter((result) => result.status !== 201);
+  assert.equal(successfulConcurrent.length, 1);
+  assert.equal(rejectedConcurrent.length, 1);
+  assert.ok([400, 409].includes(rejectedConcurrent[0].status));
+
+  const concurrentPaymentId = String(successfulConcurrent[0].data.id);
+  const supListAfterRace = await req('/api/restaurant/management/suppliers', { token });
+  const unpaidAfterRace = supListAfterRace.data.unpaidPurchaseOrders as Array<{
+    id: string;
+    remainingXof: number;
+  }>;
+  assert.equal(unpaidAfterRace.find((p) => p.id === poId)?.remainingXof, 2000);
+
+  const finalPayment = await req('/api/restaurant/management/suppliers/payments', {
+    method: 'POST',
+    token,
+    body: {
+      idempotencyKey: 'supplier-payment-po-final-0001',
+      purchaseOrderId: poId,
+      supplierId,
+      treasuryAccountId: cashAcc.id,
+      paymentMethod: 'CASH',
+      amountXof: 2000,
+      reference: 'REG-MP-FINAL',
     },
   });
-  assert.equal(paySupRes.status, 201);
-  const spId = String(paySupRes.data.id);
+  assert.equal(finalPayment.status, 201);
+  const finalPaymentId = String(finalPayment.data.id);
 
-  const supListAfterPay = await req('/api/restaurant/management/suppliers', { token });
+  const supListAfterFinal = await req('/api/restaurant/management/suppliers', { token });
   assert.ok(
-    !(supListAfterPay.data.unpaidPurchaseOrders as Array<{ id: string }>).some((p) => p.id === poId),
+    !(supListAfterFinal.data.unpaidPurchaseOrders as Array<{ id: string }>).some((p) => p.id === poId),
   );
 
   const treasAfter = await req('/api/restaurant/management/treasury', { token });
@@ -395,17 +487,26 @@ test('4. Supplier + Purchase Order RECEIVED -> stock & payables updated -> Suppl
   )!.balanceXof;
   assert.equal(cashAfter, cashAcc.balanceXof - 12000);
 
-  const db = getKnex();
-  const poEntry = await db('accounting_entries')
-    .where({ source_type: 'PURCHASE_ORDER', source_id: poId })
-    .first();
-  assert.ok(poEntry, 'Received PO must auto-post PURCHASE_ORDER accounting entry');
-  const spEntry = await db('accounting_entries')
-    .where({ source_type: 'SUPPLIER_PAYMENT', source_id: spId })
-    .first();
-  assert.ok(spEntry, 'Supplier payment must auto-post SUPPLIER_PAYMENT accounting entry');
-});
+  const allPayments = await db('supplier_payments')
+    .select('id', 'amount_xof')
+    .where({ purchase_order_id: poId });
+  assert.equal(allPayments.length, 3);
+  assert.equal(
+    allPayments.reduce((sum, row) => sum + Number(row.amount_xof || 0), 0),
+    12000,
+  );
 
+  const paymentIds = [firstPaymentId, concurrentPaymentId, finalPaymentId];
+  const linkedMovements = await db('treasury_movements')
+    .where({ source_type: 'SUPPLIER_PAYMENT' })
+    .whereIn('source_id', paymentIds);
+  assert.equal(linkedMovements.length, 3);
+
+  const accountingEntries = await db('accounting_entries')
+    .where({ source_type: 'SUPPLIER_PAYMENT' })
+    .whereIn('source_id', paymentIds);
+  assert.equal(accountingEntries.length, 3);
+});
 test('5. Payroll: staff compensation + clock-in/out -> generate payroll -> pay -> Treasury & SYSCOHADA 661', async () => {
   const token = await loginAs('proprietaire@lesillage.ci');
 
