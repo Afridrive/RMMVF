@@ -35,6 +35,7 @@ export async function generateQrSvg(token: string, baseUrl: string): Promise<str
   if (qrRow.qr_status !== 'ACTIVE') {
     throw new AppError(410, 'Ce QR code a été révoqué.');
   }
+  assertRestaurantOpen(qrRow);
 
   try {
     const cleanBase = baseUrl.replace(/\/+$/, '');
