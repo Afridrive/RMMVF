@@ -162,10 +162,8 @@ export function PosPage() {
     setItems(availableItems);
     setCombos((cRes.combos || m.combos || []).filter((c) => c.active));
     setTables(tRes.tables);
-    if (settingsRes?.restaurant) {
-      setRestaurantProfile(settingsRes.restaurant);
-      setReceiptPaperWidth(settingsRes.paperWidth || '80mm');
-    }
+    setRestaurantProfile(settingsRes?.restaurant || null);
+    setReceiptPaperWidth(settingsRes?.paperWidth || '80mm');
     setOpenOrders(activeOrders);
     setCustomersList(custRes.customers || []);
     if (regRes) {
