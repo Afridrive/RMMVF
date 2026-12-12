@@ -78,6 +78,9 @@ const VerifyEmailPage = lazy(() =>
     default: m.VerifyEmailPage,
   })),
 );
+const ActivateOwnerPage = lazy(() =>
+  import('./auth/ActivateOwnerPage').then((m) => ({ default: m.ActivateOwnerPage })),
+);
 const ActivateStaffPage = lazy(() =>
   import('./auth/ActivateStaffPage').then((m) => ({
     default: m.ActivateStaffPage,
@@ -579,6 +582,7 @@ export default function App() {
                     element={<ResetPasswordPage />}
                   />
                   <Route path="/verifier-email" element={<VerifyEmailPage />} />
+                  <Route path="/activation-proprietaire" element={<ActivateOwnerPage />} />
                   <Route
                     path="/activer-compte"
                     element={<ActivateStaffPage />}
