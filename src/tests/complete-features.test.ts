@@ -2130,8 +2130,8 @@ test('17. Public home reservation modal API: restaurant list, configurable base 
   assert.equal(restoreDeposit.status, 200);
 });
 
-test('18. Waiter payment validation (pos:pay) and WAITER_ORDER notifications with full orderDetails on assigned & unassigned tables', async () => {
-  // 1. Waiter can validate order payments without 403
+test('18. Waiter cannot encash; WAITER_ORDER notifications include full orderDetails on assigned & unassigned tables', async () => {
+  // 1. Waiter role has no encashment permission
   const ownerLogin = await req('/api/auth/login', {
     method: 'POST',
     body: { email: 'proprietaire@lesillage.ci', password: 'RestoMax2026!' },
@@ -2146,11 +2146,12 @@ test('18. Waiter payment validation (pos:pay) and WAITER_ORDER notifications wit
   });
   assert.equal(waiterSwitch.status, 200);
   const waiterToken = waiterSwitch.data.token as string;
-  assert.ok(
+  assert.equal(
     (waiterSwitch.data.user.permissions as string[]).includes('pos:pay'),
+    false,
   );
 
-  // Create order for unassigned table tbl_2 and pay as WAITER
+  // Create order for unassigned table tbl_2; a waiter must not encash it.
   const qrContextBeforeCleanup = await req('/api/public/qr/sillage-table-01-v1');
   assert.equal(qrContextBeforeCleanup.status, 200);
   // Clear any open QR visit left on the shared fixture table by earlier tests.
@@ -2180,7 +2181,7 @@ test('18. Waiter payment validation (pos:pay) and WAITER_ORDER notifications wit
       body: { amountXof: 6000, method: 'CASH' },
     },
   );
-  assert.equal(waiterPay.status, 201);
+  assert.equal(waiterPay.status, 403);
 
   // Unassigned table still generated a WAITER_ORDER notification with orderDetails for the waiter
   const waiterNotifs1 = await req('/api/restaurant/notifications', {
