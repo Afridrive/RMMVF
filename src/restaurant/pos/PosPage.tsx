@@ -1042,6 +1042,7 @@ export function PosPage() {
         pendingCount={pendingCount}
         failedCount={failedCount}
         syncing={syncing}
+        canEncash={canEncash}
         onNewCustomerShortcut={handleNewCustomerShortcut}
         onCancelShortcut={handleCancelShortcut}
         onOpenRegisterModal={(tab) => {
