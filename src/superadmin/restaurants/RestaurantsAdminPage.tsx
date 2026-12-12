@@ -491,7 +491,7 @@ export function RestaurantsAdminPage() {
                 onClick={async () => {
                   try {
                     const result = await apiFetch<{ emailStatus?: string }>(`/api/superadmin/restaurants/${selected.id}/resend-owner-invitation`, { method: 'POST' });
-                    notify(result.emailStatus === 'SENT' ? 'Nouvelle invitation envoyée.' : 'Nouvelle invitation créée; livraison e-mail en attente.', 'success');
+                    notify(result.emailStatus === 'SENT' ? 'Nouvelle invitation envoyée.' : 'Invitation créée mais non envoyée (service e-mail indisponible). Rétablissez le SMTP puis renvoyez une nouvelle invitation.', result.emailStatus === 'SENT' ? 'success' : 'info');
                   } catch (error) {
                     notify(error instanceof Error ? error.message : 'Impossible de renvoyer l’invitation.', 'error');
                   }
