@@ -6,6 +6,8 @@ import { createExpressApp } from '../server/app.ts';
 import { closeDatabase, getKnex, initTestDatabase } from '../server/db.ts';
 import {
   confirmUniversalPaymentSession,
+  createUniversalOrderCheckout,
+  verifyWaveWebhookSignature,
   isPaymentSimulationAllowed,
   resolvePaymentPlatformCredentials,
   signUniversalWebhookPayload,
@@ -464,6 +466,224 @@ test('2. LIVE QR/Storefront payment stays PENDING until valid universal webhook 
         assert.equal(Number(providerPaymentRow?.refunded_amount_xof || 0), 0);
 
       },
+    );
+  } finally {
+    await closeDatabase();
+  }
+});
+
+
+test('2b. Wave native checkout, timestamped raw-body signature, event id deduplication and status confirmation', async () => {
+  await initTestDatabase(':memory:');
+  try {
+    const app = createExpressApp();
+    const { token, restaurantId, itemId, qrToken } =
+      await setupRestaurantWithItemAndTable(app);
+    const settingsRes = await request(app)
+      .patch('/api/restaurant/settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ paymentMode: 'LIVE', paymentProvider: 'WAVE' });
+    assert.equal(settingsRes.status, 200);
+
+    const orderRes = await request(app)
+      .post(`/api/public/qr/${encodeURIComponent(qrToken)}/orders`)
+      .send({
+        customerName: 'Client Wave',
+        customerPhone: '0701020304',
+        items: [{ menuItemId: itemId, quantity: 2 }],
+      });
+    assert.equal(orderRes.status, 201);
+    const orderId = String(orderRes.body.order.id);
+    const webhookSecret = 'wave_webhook_signing_secret_ci';
+    const apiKey = 'wave_sn_test_key_ci';
+    let capturedClientReference = '';
+
+    await withTempEnv(
+      {
+        PAYMENT_MODE: 'LIVE',
+        PAYMENT_GATEWAY_PROVIDER: 'WAVE',
+        PAYMENT_SECRET_KEY: apiKey,
+        PAYMENT_WEBHOOK_SECRET: webhookSecret,
+      },
+      async () => {
+        await withMockedFetch(
+          (async (url, init) => {
+            assert.equal(String(url), 'https://api.wave.com/v1/checkout/sessions');
+            assert.equal(init?.method, 'POST');
+            assert.equal((init?.headers as Record<string, string>).Authorization, `Bearer ${apiKey}`);
+            const payload = JSON.parse(String(init?.body || '{}')) as {
+              amount: string;
+              currency: string;
+              client_reference: string;
+              success_url: string;
+              error_url: string;
+              metadata?: unknown;
+              urls?: unknown;
+            };
+            assert.equal(payload.amount, '10000');
+            assert.equal(payload.currency, 'XOF');
+            assert.ok(payload.client_reference.startsWith(`${restaurantId}:`));
+            assert.ok(payload.success_url.startsWith('https://'));
+            assert.ok(payload.error_url.startsWith('https://'));
+            assert.equal(payload.metadata, undefined);
+            assert.equal(payload.urls, undefined);
+            capturedClientReference = payload.client_reference;
+            return new Response(
+              JSON.stringify({
+                id: 'cos_wave_checkout_001',
+                wave_launch_url: 'https://pay.wave.com/c/cos_wave_checkout_001',
+              }),
+              { status: 201, headers: { 'Content-Type': 'application/json' } },
+            );
+          }) as typeof fetch,
+          async () => {
+            const payRes = await request(app)
+              .post(
+                `/api/public/qr/${encodeURIComponent(qrToken)}/orders/${encodeURIComponent(orderId)}/pay`,
+              )
+              .send({
+                method: 'WAVE',
+                phoneNumber: '0701020304',
+                amountXof: 10000,
+                idempotencyKey: 'wave-qr-payment-test-0001',
+              });
+            assert.equal(payRes.status, 201);
+            assert.equal(
+              payRes.body.checkoutUrl,
+              'https://pay.wave.com/c/cos_wave_checkout_001',
+            );
+            assert.equal(payRes.body.payment.status, 'PENDING');
+          },
+        );
+
+        const paymentId = capturedClientReference.split(':')[1];
+        assert.ok(paymentId.startsWith('pay_'));
+
+        const event = {
+          id: 'EV_wave_ci_0001',
+          type: 'checkout.session.completed',
+          data: {
+            id: 'cos_wave_checkout_001',
+            amount: '10000',
+            currency: 'XOF',
+            payment_status: 'succeeded',
+            checkout_status: 'complete',
+            client_reference: capturedClientReference,
+            transaction_id: 'WAVE_TX_CI_001',
+          },
+        };
+        const rawBody = JSON.stringify(event);
+        const timestamp = String(Math.floor(Date.now() / 1000));
+        const signature = crypto
+          .createHmac('sha256', webhookSecret)
+          .update(timestamp + rawBody)
+          .digest('hex');
+        const staleTimestamp = String(Number(timestamp) - 301);
+        const staleSignature = crypto
+          .createHmac('sha256', webhookSecret)
+          .update(staleTimestamp + rawBody)
+          .digest('hex');
+
+        const staleRes = await request(app)
+          .post('/api/public/webhooks/payments/wave')
+          .set('Content-Type', 'application/json')
+          .set('Wave-Signature', `t=${staleTimestamp},v1=${staleSignature}`)
+          .send(rawBody);
+        assert.equal(staleRes.status, 401);
+
+        const validRes = await request(app)
+          .post('/api/public/webhooks/payments/wave')
+          .set('Content-Type', 'application/json')
+          .set('Wave-Signature', `t=${timestamp},v1=${signature}`)
+          .send(rawBody);
+        assert.equal(validRes.status, 200);
+        assert.equal(validRes.body.ok, true);
+        assert.equal(validRes.body.alreadyPaid, false);
+
+        const duplicateRes = await request(app)
+          .post('/api/public/webhooks/payments/wave')
+          .set('Content-Type', 'application/json')
+          .set('Wave-Signature', `t=${timestamp},v1=${signature}`)
+          .send(rawBody);
+        assert.equal(duplicateRes.status, 200);
+        assert.equal(duplicateRes.body.deduplicated, true);
+
+        const alteredEvent = {
+          ...event,
+          data: { ...event.data, amount: '5000' },
+        };
+        const alteredRawBody = JSON.stringify(alteredEvent);
+        const alteredSignature = crypto
+          .createHmac('sha256', webhookSecret)
+          .update(timestamp + alteredRawBody)
+          .digest('hex');
+        const alteredRes = await request(app)
+          .post('/api/public/webhooks/payments/wave')
+          .set('Content-Type', 'application/json')
+          .set('Wave-Signature', `t=${timestamp},v1=${alteredSignature}`)
+          .send(alteredRawBody);
+        assert.equal(alteredRes.status, 409);
+
+        const trackAfter = await request(app).get(
+          `/api/public/qr/${encodeURIComponent(qrToken)}/orders/${encodeURIComponent(orderId)}`,
+        );
+        assert.equal(trackAfter.status, 200);
+        assert.equal(trackAfter.body.order.paidXof, 10000);
+        assert.equal(trackAfter.body.order.status, 'PAID');
+
+        await withMockedFetch(
+          (async (url, init) => {
+            assert.equal(
+              String(url),
+              'https://api.wave.com/v1/checkout/sessions/cos_wave_checkout_001',
+            );
+            assert.equal(init?.method, 'GET');
+            return new Response(
+              JSON.stringify({
+                id: 'cos_wave_checkout_001',
+                amount: '10000',
+                currency: 'XOF',
+                payment_status: 'succeeded',
+                checkout_status: 'complete',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }) as typeof fetch,
+          async () => {
+            const confirmed = await confirmUniversalPaymentSession(
+              'cos_wave_checkout_001',
+              { provider: 'WAVE', secretKey: apiKey, webhookSecret },
+            );
+            assert.equal(confirmed.completed, true);
+            assert.equal(confirmed.amountXof, 10000);
+            assert.equal(confirmed.currency, 'XOF');
+          },
+        );
+      },
+    );
+
+    // Direct verifier rejects signatures over a parsed/re-serialized payload.
+    const sampleBody = '{"id":"EV_wave_unit","type":"checkout.session.completed"}';
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = crypto
+      .createHmac('sha256', webhookSecret)
+      .update(ts + sampleBody)
+      .digest('hex');
+    assert.equal(
+      await verifyWaveWebhookSignature({
+        rawBody: sampleBody,
+        signatureHeader: `t=${ts},v1=${sig}`,
+        restaurantWebhookSecret: webhookSecret,
+      }),
+      true,
+    );
+    assert.equal(
+      await verifyWaveWebhookSignature({
+        rawBody: sampleBody + ' ',
+        signatureHeader: `t=${ts},v1=${sig}`,
+        restaurantWebhookSecret: webhookSecret,
+      }),
+      false,
     );
   } finally {
     await closeDatabase();

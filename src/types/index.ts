@@ -130,7 +130,7 @@ export interface Restaurant {
   serviceFeePercent: number;
   openingHours: string;
   paymentMode: 'TEST' | 'LIVE';
-  paymentProvider?: 'UNIVERSAL_API' | 'STRIPE' | 'CINETPAY' | 'FEDAPAY' | 'CUSTOM_HOSTED';
+  paymentProvider?: 'UNIVERSAL_API' | 'WAVE' | 'ORANGE_MONEY' | 'MTN_MOMO' | 'STRIPE' | 'CINETPAY' | 'FEDAPAY' | 'CUSTOM_HOSTED';
   paymentGatewayUrl?: string;
   paymentPublicKey?: string;
   paymentGatewayConfigured?: boolean;

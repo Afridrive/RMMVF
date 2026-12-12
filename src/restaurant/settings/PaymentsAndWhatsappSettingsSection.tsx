@@ -46,6 +46,9 @@ export function PaymentsAndWhatsappSettingsSection({
               className="px-3 py-1.5 rounded-lg border border-[var(--rm-border-input)] text-xs font-semibold bg-[var(--rm-surface)] text-[var(--rm-ink)]"
             >
               <option value="UNIVERSAL_API">API Paiement Universelle</option>
+              <option value="WAVE">Wave (API native)</option>
+              <option value="ORANGE_MONEY" disabled>Orange Money (connexion marchande requise)</option>
+              <option value="MTN_MOMO" disabled>MTN MoMo (identifiants API requis)</option>
               <option value="STRIPE">Stripe</option>
               <option value="CINETPAY">CinetPay</option>
               <option value="FEDAPAY">FedaPay</option>
@@ -80,6 +83,13 @@ export function PaymentsAndWhatsappSettingsSection({
             className="w-full px-3 py-2 rounded-lg border border-[var(--rm-border-input)] bg-[var(--rm-surface)] text-[var(--rm-ink)] placeholder:text-[var(--rm-ink-muted)] text-xs font-mono"
           />
         </div>
+        {resto.paymentProvider === 'WAVE' && (
+          <p className="text-xs text-[var(--rm-ink-muted)]">
+            Wave : renseignez la clé API dans « Secret » et le Signing Secret webhook dans « Webhook ».
+            Enregistrez dans le portail Wave l’URL https://resto-max.vercel.app/api/public/webhooks/payments/wave.
+            Utilisez une clé API sans signature des requêtes activée pour cette version.
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
             type="text"
