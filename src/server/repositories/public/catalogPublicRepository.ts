@@ -88,6 +88,7 @@ export class CatalogPublicRepository extends BaseRepository {
         'r.loyalty_xof_per_point',
         'r.status as restaurant_status',
         'r.deleted_at',
+        'r.owner_activation_pending',
       )
       .where('q.token', token)
       .first()) as Record<string, unknown> | undefined;
@@ -125,6 +126,7 @@ export class CatalogPublicRepository extends BaseRepository {
         'loyalty_xof_per_point',
         'status',
         'deleted_at',
+        'owner_activation_pending',
       )
       .where('slug', slug)
       .first()) as Record<string, unknown> | undefined;
@@ -152,6 +154,7 @@ export class CatalogPublicRepository extends BaseRepository {
         'opening_hours',
         'status',
         'deleted_at',
+        'owner_activation_pending',
       )
       .where('slug', slug)
       .first()) as Record<string, unknown> | undefined;
@@ -207,6 +210,7 @@ export class CatalogPublicRepository extends BaseRepository {
         conn.raw('(SELECT COUNT(*) FROM customer_reviews cr WHERE cr.restaurant_id = r.id) as "reviewsCount"'),
       )
       .whereNull('r.deleted_at')
+      .where('r.owner_activation_pending', false)
       .whereIn('r.status', ['ACTIVE', 'TRIAL'])
       .whereRaw('COALESCE(r.reservation_enabled, 1) = 1')
       .orderByRaw("CASE WHEN r.status = 'ACTIVE' THEN 0 ELSE 1 END ASC")
@@ -261,6 +265,7 @@ export class CatalogPublicRepository extends BaseRepository {
         ),
       )
       .whereNull('r.deleted_at')
+      .where('r.owner_activation_pending', false)
       .whereIn('r.status', ['ACTIVE', 'TRIAL'])
       .whereRaw('COALESCE(r.storefront_enabled, 1) = 1')
       .orderByRaw("CASE WHEN r.status = 'ACTIVE' THEN 0 ELSE 1 END ASC")
@@ -290,12 +295,14 @@ export class CatalogPublicRepository extends BaseRepository {
         'payment_webhook_secret',
         'status',
         'deleted_at',
+        'owner_activation_pending',
         conn.raw('COALESCE(reservation_enabled, 1) as reservation_enabled'),
         conn.raw('COALESCE(reservation_deposit_xof, 5000) as reservation_deposit_xof'),
         conn.raw("COALESCE(reservation_conditions, '') as reservation_conditions"),
       )
-      .where('id', idOrSlug)
-      .orWhere('slug', idOrSlug)
+      .where('owner_activation_pending', false)
+      .whereNull('deleted_at')
+      .where((query) => query.where('id', idOrSlug).orWhere('slug', idOrSlug))
       .first()) as Record<string, unknown> | undefined;
     if (row) {
       if (typeof row.payment_secret_key === 'string' && row.payment_secret_key) {
