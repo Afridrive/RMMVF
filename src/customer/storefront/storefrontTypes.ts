@@ -48,6 +48,8 @@ export interface StorefrontPayload {
     id: string;
     name: string;
     slug: string;
+    logoUrl?: string;
+    slogan?: string;
     city: string;
     address: string;
     phone: string;
