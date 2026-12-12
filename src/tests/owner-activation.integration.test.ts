@@ -225,6 +225,8 @@ test(
         assert.equal(Object.hasOwn(validation.data, 'token'), false);
         const pendingQr = await request(`/api/public/qr/${valid.qrToken}`);
         assert.equal(pendingQr.status, 403);
+        const pendingQrImage = await request(`/api/public/qr-image/${valid.qrToken}`);
+        assert.equal(pendingQrImage.status, 403);
         const pendingStorefront = await request(`/api/public/store/owner-${valid.restaurantId.slice('own_rest_'.length)}`);
         assert.equal(pendingStorefront.status, 403);
         const response = await request('/api/auth/owner-activation/activate', {
