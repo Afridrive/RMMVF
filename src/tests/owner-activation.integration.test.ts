@@ -83,6 +83,7 @@ test(
             id: restaurantId, name: 'Owner Activation Test', slug: `owner-${suffix}`,
             email, phone: '', city: 'Abidjan', status: options.restaurantStatus || 'ACTIVE',
             deleted_at: options.deleted ? timestamp : null,
+            owner_activation_pending: true,
             storefront_enabled: 0, reservation_enabled: 0, delivery_enabled: 0,
             created_at: timestamp,
           });
@@ -157,13 +158,14 @@ test(
         assert.equal(response.status, 201);
         createdRestaurantId = String(response.data.id);
         const owner = await runWithBypassRls(() => withTransaction((trx) => trx('users').where({ email: createdOwnerEmail }).first(
-          'id', 'status', 'activation_pending', 'email_verified', 'password_hash',
+          'id', 'status', 'activation_pending', 'email_verified', 'password_hash', 'owner_activation_pending',
         ), runtimeDb));
         assert.ok(owner);
         assert.equal(owner.status, 'ACTIVE');
         assert.equal(Number(owner.activation_pending), 1);
         assert.equal(Number(owner.email_verified), 0);
         assert.equal(owner.password_hash, '!');
+        assert.equal(Boolean(owner.owner_activation_pending), true);
         const membership = await runWithBypassRls(() => withTransaction((trx) => trx('restaurant_members')
           .where({ user_id: owner.id, restaurant_id: createdRestaurantId }).first('status'), runtimeDb));
         assert.equal(membership.status, 'PENDING');
@@ -219,11 +221,12 @@ test(
         assert.equal(response.data.activated, true);
         assert.equal(response.data.loginRequired, true);
         const owner = await runWithBypassRls(() => withTransaction((trx) => trx('users').where({ id: valid.userId }).first(
-          'activation_pending', 'email_verified', 'activated_at', 'password_hash', 'status',
+          'activation_pending', 'email_verified', 'activated_at', 'password_hash', 'status', 'owner_activation_pending',
         ), runtimeDb));
         assert.equal(Number(owner.activation_pending), 0);
         assert.equal(Number(owner.email_verified), 1);
         assert.ok(owner.activated_at);
+        assert.equal(Boolean(owner.owner_activation_pending), false);
         assert.notEqual(owner.password_hash, '!');
         const member = await runWithBypassRls(() => withTransaction((trx) => trx('restaurant_members').where({ user_id: valid.userId }).first('status'), runtimeDb));
         assert.equal(member.status, 'ACTIVE');
