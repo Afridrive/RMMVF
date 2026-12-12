@@ -276,16 +276,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       smtpConfig,
     };
     const emailResult = await sendAuthTransactionalEmail(emailPayload);
-    if (emailResult.status === 'FAILED' || emailResult.status === 'QUEUED_NO_SMTP') {
-      await enqueueFailedEmail({
-        restaurantId: rid,
-        jobType: 'AUTH_TRANSACTIONAL',
-        recipientEmail: cleanEmail,
-        subject: '[Resto’MAX] Activez votre compte propriétaire',
-        payload: emailPayload,
-        errorMessage: emailResult.errorMessage || 'SMTP indisponible; invitation mise en attente.',
-      });
-    }
+    // Never persist a raw activation token in the generic email queue. The admin can safely issue a fresh invitation if delivery fails.
 
     broadcastSuperAdminEvent('restaurant:created', { restaurantId: rid });
     return {
@@ -345,16 +336,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       smtpConfig,
     };
     const emailResult = await sendAuthTransactionalEmail(payload);
-    if (emailResult.status === 'FAILED' || emailResult.status === 'QUEUED_NO_SMTP') {
-      await enqueueFailedEmail({
-        restaurantId,
-        jobType: 'AUTH_TRANSACTIONAL',
-        recipientEmail: owner.email,
-        subject: '[Resto’MAX] Activez votre compte propriétaire',
-        payload,
-        errorMessage: emailResult.errorMessage || 'SMTP indisponible; invitation mise en attente.',
-      });
-    }
+    // Do not persist raw activation links in the generic email queue.
     return { ok: true, ownerActivation: 'PENDING', invitationExpiresAt: expiresAt, emailStatus: emailResult.status };
   }
 
