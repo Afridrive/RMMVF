@@ -167,6 +167,7 @@ export async function handleUniversalPaymentWebhook(
   const priorEvent = await publicRepository.findWebhookEventByKey(eventKey);
   if (priorEvent) {
     const priorPayloadHash = String(priorEvent.payload_hash || '');
+    // Only provider-supplied event IDs are stable replay identifiers; fallback fingerprints can collide for malformed payload variants.
     if (providerEventId && priorPayloadHash && priorPayloadHash !== payloadHash) {
       throw new AppError(409, 'Identifiant d’événement webhook réutilisé avec un contenu différent.');
     }
