@@ -775,6 +775,9 @@ export async function updateOrderStatus(
   }
 
   const nextStatus = String(status);
+  if (auth.role === 'WAITER' && nextStatus === 'CANCELLED') {
+    throw new AppError(403, 'Un serveur ne peut pas annuler une commande. Demandez au manager ou au propriétaire.');
+  }
   const hasOrdersWrite = auth.permissions.includes('orders:write');
   const hasKitchenWrite =
     auth.permissions.includes('kitchen:write') ||

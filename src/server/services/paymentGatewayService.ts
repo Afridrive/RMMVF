@@ -13,6 +13,9 @@ import {
 
 export type PaymentGatewayProvider =
   | 'UNIVERSAL_API'
+  | 'WAVE'
+  | 'ORANGE_MONEY'
+  | 'MTN_MOMO'
   | 'STRIPE'
   | 'CINETPAY'
   | 'FEDAPAY'
@@ -101,6 +104,9 @@ export interface PaymentConfirmResult {
 
 const SUPPORTED_PROVIDERS = new Set<PaymentGatewayProvider>([
   'UNIVERSAL_API',
+  'WAVE',
+  'ORANGE_MONEY',
+  'MTN_MOMO',
   'STRIPE',
   'CINETPAY',
   'FEDAPAY',
@@ -108,14 +114,22 @@ const SUPPORTED_PROVIDERS = new Set<PaymentGatewayProvider>([
 ]);
 
 export function normalizePaymentProvider(raw?: string | null): PaymentGatewayProvider {
-  const upper = String(raw || '').trim().toUpperCase() as PaymentGatewayProvider;
+  const upper = String(raw || '').trim().toUpperCase().replace(/-/g, '_') as PaymentGatewayProvider;
   return SUPPORTED_PROVIDERS.has(upper) ? upper : 'UNIVERSAL_API';
 }
 
 export function isPaymentSimulationAllowed(): boolean {
-  if (process.env.ALLOW_SIMULATED_PAYMENTS === 'true') {
-    return true;
-  }
+  const vercelEnvironment = process.env.VERCEL_ENV;
+  const isProductionRuntime =
+    vercelEnvironment === 'production' ||
+    (process.env.NODE_ENV === 'production' &&
+      vercelEnvironment !== 'preview' &&
+      vercelEnvironment !== 'development');
+
+  // A preview override may enable sandbox simulations, but production can never
+  // turn simulated payments back on through an environment variable.
+  if (isProductionRuntime) return false;
+  if (process.env.ALLOW_SIMULATED_PAYMENTS === 'true') return true;
   return process.env.NODE_ENV !== 'production' && !process.env.VERCEL;
 }
 
@@ -207,6 +221,11 @@ function getDefaultGatewayEndpoint(
   mode: 'TEST' | 'LIVE',
 ): string {
   switch (provider) {
+    case 'WAVE':
+      return 'https://api.wave.com/v1';
+    case 'ORANGE_MONEY':
+    case 'MTN_MOMO':
+      return '';
     case 'STRIPE':
       return 'https://api.stripe.com/v1';
     case 'CINETPAY':
@@ -280,7 +299,10 @@ export async function resolvePaymentPlatformCredentials(
     dbSettings.payment_gateway_api_url ||
     ''
   ).trim();
-  const apiUrl = customUrl || getDefaultGatewayEndpoint(provider, mode);
+  const apiUrl =
+    provider === 'WAVE'
+      ? 'https://api.wave.com/v1'
+      : customUrl || getDefaultGatewayEndpoint(provider, mode);
 
   const publicKey = (
     process.env.PAYMENT_PUBLIC_KEY ||
@@ -316,6 +338,12 @@ function buildGatewayHeaders(params: {
   provider: PaymentGatewayProvider;
   mode: 'TEST' | 'LIVE';
 }): Record<string, string> {
+  if (params.provider === 'WAVE') {
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.secretKey}`,
+    };
+  }
   return {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${params.secretKey}`,
@@ -349,27 +377,75 @@ async function createHostedCheckoutSession(params: {
   cancelUrl: string;
   metadata: Record<string, string>;
 }): Promise<{ paymentToken: string; checkoutUrl: string }> {
-  const cleanEndpoint = resolveEndpointOrThrow(params.apiUrl);
+  if (params.provider === 'ORANGE_MONEY') {
+    throw new Error(
+      'Orange Money Web Payment reste désactivé : les identifiants marchand et le contrat API local doivent être configurés.',
+    );
+  }
+  if (params.provider === 'MTN_MOMO') {
+    throw new Error(
+      'MTN MoMo reste désactivé : API User, API Key, clé de souscription Collections et environnement cible sont requis.',
+    );
+  }
+
+  const cleanEndpoint =
+    params.provider === 'WAVE'
+      ? 'https://api.wave.com/v1'
+      : resolveEndpointOrThrow(params.apiUrl);
   const cleanBase = params.baseUrl.replace(/\/+$/, '');
   const endpoint = `${cleanEndpoint}/checkout/sessions`;
+  const targetReference =
+    params.metadata.payment_id ||
+    params.metadata.invoice_id ||
+    params.metadata.reservation_id ||
+    params.metadata.order_id ||
+    '';
+  const waveClientReference =
+    params.provider === 'WAVE' && params.metadata.restaurant_id && targetReference
+      ? `${params.metadata.restaurant_id}:${targetReference}`
+      : '';
 
-  const payload = {
-    amount_xof: Math.round(params.amountXof),
-    currency: 'XOF',
-    description: params.description,
-    payment_method: params.paymentMethod,
-    channel: params.channel,
-    merchant: {
-      name: params.restaurantName,
-      website_url: cleanBase,
-    },
-    metadata: params.metadata,
-    urls: {
-      webhook_url: `${cleanBase}/api/public/webhooks/payments`,
-      return_url: params.returnUrl,
-      cancel_url: params.cancelUrl,
-    },
-  };
+  if (params.provider === 'WAVE' && !waveClientReference) {
+    throw new Error('Référence interne établissement/paiement manquante pour Wave.');
+  }
+  if (params.provider === 'WAVE') {
+    for (const candidate of [params.returnUrl, params.cancelUrl]) {
+      try {
+        if (new URL(candidate).protocol !== 'https:') {
+          throw new Error('Wave exige des URL de retour HTTPS.');
+        }
+      } catch {
+        throw new Error('Wave exige des URL de retour HTTPS valides.');
+      }
+    }
+  }
+
+  const payload =
+    params.provider === 'WAVE'
+      ? {
+          amount: String(Math.round(params.amountXof)),
+          currency: 'XOF',
+          client_reference: waveClientReference,
+          success_url: params.returnUrl,
+          error_url: params.cancelUrl,
+        }
+      : {
+          amount_xof: Math.round(params.amountXof),
+          currency: 'XOF',
+          description: params.description,
+          payment_method: params.paymentMethod,
+          channel: params.channel,
+          merchant: {
+            name: params.restaurantName,
+            website_url: cleanBase,
+          },
+          metadata: params.metadata,
+          urls: {
+            webhook_url: `${cleanBase}/api/public/webhooks/payments`,
+            return_url: params.returnUrl,
+            cancel_url: params.cancelUrl,
+          },
+        };
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
@@ -392,17 +468,30 @@ async function createHostedCheckoutSession(params: {
       id?: string;
       checkout_url?: string;
       payment_url?: string;
+      wave_launch_url?: string;
       url?: string;
       error?: string;
       message?: string;
     };
     const token = String(data.token || data.session_id || data.id || '').trim();
     const rawCheckoutUrl = String(
-      data.checkout_url || data.payment_url || data.url || '',
+      params.provider === 'WAVE'
+        ? data.wave_launch_url || ''
+        : data.checkout_url || data.payment_url || data.url || '',
     ).trim();
-    const checkoutUrl = rawCheckoutUrl.startsWith('https://')
-      ? rawCheckoutUrl
-      : '';
+
+    let checkoutUrl = '';
+    try {
+      const parsed = new URL(rawCheckoutUrl);
+      if (
+        parsed.protocol === 'https:' &&
+        (params.provider !== 'WAVE' || parsed.hostname === 'pay.wave.com')
+      ) {
+        checkoutUrl = parsed.toString();
+      }
+    } catch {
+      checkoutUrl = '';
+    }
 
     if (!resp.ok || !token || !checkoutUrl) {
       throw new Error(
@@ -492,9 +581,18 @@ export async function createUniversalOrderCheckout(
   const publicKey = restPublic || platformCreds.publicKey;
   const secretKey = restSecret || platformCreds.secretKey;
   const webhookSecret = restWebhook || platformCreds.webhookSecret;
-  const apiUrl = restUrl || platformCreds.apiUrl;
+  const apiUrl =
+    provider === 'WAVE'
+      ? 'https://api.wave.com/v1'
+      : restUrl ||
+        (provider === platformCreds.provider
+          ? platformCreds.apiUrl
+          : getDefaultGatewayEndpoint(provider, mode));
 
-  const configured = Boolean(secretKey && (webhookSecret || publicKey));
+  const configured =
+    provider === 'WAVE'
+      ? Boolean(secretKey && webhookSecret)
+      : Boolean(secretKey && (webhookSecret || publicKey));
   if (!configured) {
     if (mode === 'LIVE' || !isPaymentSimulationAllowed()) {
       throw new Error(
@@ -562,9 +660,18 @@ export async function createUniversalReservationCheckout(
   const publicKey = restPublic || platformCreds.publicKey;
   const secretKey = restSecret || platformCreds.secretKey;
   const webhookSecret = restWebhook || platformCreds.webhookSecret;
-  const apiUrl = restUrl || platformCreds.apiUrl;
+  const apiUrl =
+    provider === 'WAVE'
+      ? 'https://api.wave.com/v1'
+      : restUrl ||
+        (provider === platformCreds.provider
+          ? platformCreds.apiUrl
+          : getDefaultGatewayEndpoint(provider, mode));
 
-  const configured = Boolean(secretKey && (webhookSecret || publicKey));
+  const configured =
+    provider === 'WAVE'
+      ? Boolean(secretKey && webhookSecret)
+      : Boolean(secretKey && (webhookSecret || publicKey));
   if (!configured) {
     if (mode === 'LIVE' || !isPaymentSimulationAllowed()) {
       throw new Error(
@@ -641,10 +748,23 @@ export async function confirmUniversalPaymentSession(
   const platformCreds = await resolvePaymentPlatformCredentials();
   const secretKey = restaurantCreds?.secretKey?.trim() || platformCreds.secretKey;
   const publicKey = restaurantCreds?.publicKey?.trim() || platformCreds.publicKey;
-  const apiUrl = restaurantCreds?.gatewayUrl?.trim() || platformCreds.apiUrl;
   const provider = normalizePaymentProvider(
     restaurantCreds?.provider || platformCreds.provider,
   );
+  if (provider === 'ORANGE_MONEY' || provider === 'MTN_MOMO') {
+    return {
+      completed: false,
+      status: 'pending',
+      providerMessage: 'La vérification native de ce fournisseur n’est pas encore activée.',
+    };
+  }
+  const apiUrl =
+    provider === 'WAVE'
+      ? 'https://api.wave.com/v1'
+      : restaurantCreds?.gatewayUrl?.trim() ||
+        (provider === platformCreds.provider
+          ? platformCreds.apiUrl
+          : getDefaultGatewayEndpoint(provider, platformCreds.mode));
 
   if (!secretKey) {
     return {
@@ -672,6 +792,9 @@ export async function confirmUniversalPaymentSession(
     });
     const data = (await resp.json().catch(() => ({}))) as {
       status?: string;
+      payment_status?: string;
+      checkout_status?: string;
+      amount?: number | string;
       amount_xof?: number | string;
       amountXof?: number | string;
       total_amount?: number | string;
@@ -681,15 +804,25 @@ export async function confirmUniversalPaymentSession(
       message?: string;
       provider_message?: string;
     };
-    const st = String(data.status || '').toLowerCase().trim();
-    const rawAmt = data.amount_xof ?? data.amountXof ?? data.total_amount;
+    const st = String(
+      provider === 'WAVE' ? data.payment_status || '' : data.status || '',
+    )
+      .toLowerCase()
+      .trim();
+    const rawAmt =
+      provider === 'WAVE'
+        ? data.amount ?? data.amount_xof ?? data.amountXof ?? data.total_amount
+        : data.amount_xof ?? data.amountXof ?? data.total_amount;
     const parsedAmount = rawAmt !== undefined ? Number(rawAmt) : undefined;
     const currency =
       typeof data.currency === 'string'
         ? data.currency.trim().toUpperCase()
         : undefined;
 
-    if (resp.ok && (st === 'completed' || st === 'paid' || st === 'succeeded')) {
+    if (
+      resp.ok &&
+      (st === 'completed' || st === 'paid' || st === 'succeeded')
+    ) {
       return {
         completed: true,
         status: 'completed',
@@ -749,6 +882,72 @@ export function signUniversalWebhookPayload(
  * Verifies universal payment webhook authenticity using constant-time HMAC-SHA256
  * against configured platform/restaurant webhook secrets. Fails closed when unconfigured.
  */
+export async function verifyWaveWebhookSignature(
+  params: {
+    rawBody?: string;
+    signatureHeader?: string;
+    restaurantWebhookSecret?: string;
+    nowMs?: number;
+  },
+  kx?: Knex | Knex.Transaction,
+): Promise<boolean> {
+  if (
+    typeof params.rawBody !== 'string' ||
+    params.rawBody.length === 0 ||
+    typeof params.signatureHeader !== 'string' ||
+    params.signatureHeader.trim() === ''
+  ) {
+    return false;
+  }
+
+  const parts = params.signatureHeader.split(',').map((part) => part.trim());
+  const timestampPart = parts.find((part) => part.startsWith('t='));
+  const timestampRaw = timestampPart?.slice(2) || '';
+  const signatures = parts
+    .filter((part) => part.startsWith('v1='))
+    .map((part) => part.slice(3).trim().toLowerCase())
+    .filter((signature) => /^[a-f0-9]{64}$/.test(signature));
+
+  if (!/^\d{1,12}$/.test(timestampRaw) || signatures.length === 0) {
+    return false;
+  }
+
+  const timestamp = Number(timestampRaw);
+  const nowSeconds = Math.floor((params.nowMs ?? Date.now()) / 1000);
+  if (
+    !Number.isSafeInteger(timestamp) ||
+    timestamp < nowSeconds - 300 ||
+    timestamp > nowSeconds + 30
+  ) {
+    return false;
+  }
+
+  const creds = await resolvePaymentPlatformCredentials(kx);
+  const secrets = Array.from(
+    new Set(
+      [params.restaurantWebhookSecret?.trim() || '', creds.webhookSecret.trim()].filter(
+        (secret) => secret.length > 0,
+      ),
+    ),
+  );
+  if (secrets.length === 0) return false;
+
+  const signedPayload = timestampRaw + params.rawBody;
+  for (const secret of secrets) {
+    const expected = crypto
+      .createHmac('sha256', secret)
+      .update(signedPayload)
+      .digest();
+    for (const signature of signatures) {
+      const received = Buffer.from(signature, 'hex');
+      if (received.length === expected.length && crypto.timingSafeEqual(received, expected)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export async function verifyUniversalWebhookSignature(
   params: {
     payload: Record<string, unknown>;
@@ -758,63 +957,40 @@ export async function verifyUniversalWebhookSignature(
   },
   kx?: Knex | Knex.Transaction,
 ): Promise<boolean> {
+  if (
+    typeof params.rawBody !== 'string' ||
+    params.rawBody.length === 0 ||
+    typeof params.signatureHeader !== 'string'
+  ) {
+    return false;
+  }
+
   const creds = await resolvePaymentPlatformCredentials(kx);
   const secrets = Array.from(
     new Set(
       [
         params.restaurantWebhookSecret?.trim() || '',
         creds.webhookSecret.trim(),
-      ].filter((s) => s.length > 0),
+      ].filter((secret) => secret.length > 0),
     ),
   );
+  if (secrets.length === 0) return false;
 
-  if (secrets.length === 0) {
-    return false;
-  }
-
-  const dataObj =
-    params.payload.data && typeof params.payload.data === 'object'
-      ? (params.payload.data as Record<string, unknown>)
-      : params.payload;
-
-  const rawSig = String(
-    params.signatureHeader ||
-      params.payload.signature ||
-      dataObj.signature ||
-      '',
-  )
+  const rawSig = params.signatureHeader
     .trim()
     .replace(/^sha256=/i, '')
     .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(rawSig)) return false;
 
-  if (!rawSig || !/^[a-f0-9]{64,128}$/.test(rawSig)) {
-    return false;
-  }
-
-  const receivedBuf = Buffer.from(rawSig, 'utf8');
-  const candidateMessages: string[] = [];
-  if (typeof params.rawBody === 'string' && params.rawBody.length > 0) {
-    candidateMessages.push(params.rawBody);
-  }
-  candidateMessages.push(JSON.stringify(dataObj));
-  candidateMessages.push(JSON.stringify(params.payload));
-
+  const received = Buffer.from(rawSig, 'hex');
   for (const secret of secrets) {
-    for (const msg of candidateMessages) {
-      const expectedHex = crypto
-        .createHmac('sha256', secret)
-        .update(msg)
-        .digest('hex')
-        .toLowerCase();
-      const expectedBuf = Buffer.from(expectedHex, 'utf8');
-      if (
-        receivedBuf.length === expectedBuf.length &&
-        crypto.timingSafeEqual(receivedBuf, expectedBuf)
-      ) {
-        return true;
-      }
+    const expected = crypto
+      .createHmac('sha256', secret)
+      .update(params.rawBody)
+      .digest();
+    if (received.length === expected.length && crypto.timingSafeEqual(received, expected)) {
+      return true;
     }
   }
-
   return false;
 }

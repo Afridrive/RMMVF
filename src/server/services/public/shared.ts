@@ -38,6 +38,7 @@ export function computeRequestFingerprint(payload: unknown): string {
 export function assertRestaurantOpen(row: Record<string, unknown>): void {
   if (
     row.deleted_at ||
+    Boolean(row.owner_activation_pending) ||
     row.restaurant_status === 'SUSPENDED' ||
     row.restaurant_status === 'DELETED' ||
     row.status === 'SUSPENDED' ||

@@ -441,13 +441,31 @@ export const publicController = {
 
   async handlePaymentWebhook(req: Request, res: Response) {
     try {
+      const routeProvider = String(req.params.provider || '')
+        .trim()
+        .toUpperCase()
+        .replace(/-/g, '_');
+      const bodyProvider = String(req.body?.provider || '').trim().toUpperCase();
+      const provider = routeProvider || bodyProvider;
+      if (routeProvider && routeProvider !== 'WAVE') {
+        res.status(503).json({
+          error: 'Cet adaptateur de paiement n’est pas encore activé.',
+        });
+        return;
+      }
       const sigHeader =
-        req.get('x-payment-signature') ||
-        req.get('x-webhook-signature') ||
-        undefined;
+        provider === 'WAVE'
+          ? req.get('wave-signature') || undefined
+          : req.get('x-payment-signature') ||
+            req.get('x-webhook-signature') ||
+            undefined;
       const rawBody = (req as Request & { rawBody?: string }).rawBody;
+      const payload = {
+        ...((req.body || {}) as Record<string, unknown>),
+        ...(provider ? { provider } : {}),
+      };
       const result = await publicService.handleUniversalPaymentWebhook(
-        (req.body || {}) as Record<string, unknown>,
+        payload,
         sigHeader,
         rawBody,
       );

@@ -19,6 +19,7 @@ import {
   validateFneApiUrl,
 } from '../server/services/restaurant/fneService.ts';
 import { normalizeEmailRecipients } from '../server/services/mailer.ts';
+import { isPaymentSimulationAllowed } from '../server/services/paymentGatewayService.ts';
 import {
   clearRateLimit,
   consumeRateLimit,
@@ -791,5 +792,36 @@ test('10. Server fingerprint hidden (no X-Powered-By), API CSP strict, and atomi
   }
 });
 
+test('11. Simulated payments are impossible in production even when the override is enabled', () => {
+  const keys = ['NODE_ENV', 'VERCEL', 'VERCEL_ENV', 'ALLOW_SIMULATED_PAYMENTS'] as const;
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]])) as Record<string, string | undefined>;
+  try {
+    process.env.NODE_ENV = 'production';
+    process.env.VERCEL = '1';
+    process.env.VERCEL_ENV = 'production';
+    process.env.ALLOW_SIMULATED_PAYMENTS = 'true';
+    assert.equal(isPaymentSimulationAllowed(), false);
 
+    process.env.NODE_ENV = 'production';
+    delete process.env.VERCEL_ENV;
+    assert.equal(isPaymentSimulationAllowed(), false);
 
+    process.env.NODE_ENV = 'production';
+    process.env.VERCEL_ENV = 'preview';
+    process.env.ALLOW_SIMULATED_PAYMENTS = 'true';
+    assert.equal(isPaymentSimulationAllowed(), true);
+
+    delete process.env.ALLOW_SIMULATED_PAYMENTS;
+    assert.equal(isPaymentSimulationAllowed(), false);
+
+    process.env.NODE_ENV = 'test';
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    assert.equal(isPaymentSimulationAllowed(), true);
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});

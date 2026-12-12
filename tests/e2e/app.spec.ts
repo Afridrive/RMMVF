@@ -267,7 +267,11 @@ test.describe('Resto’MAX End-to-End Browser Journeys', () => {
     await expect(page.getByTestId('mobile-nav-tables')).toBeVisible();
     await expect(page.getByTestId('mobile-nav-order')).toBeVisible();
     await expect(page.getByTestId('mobile-nav-alerts')).toBeVisible();
-    await expect(page.getByTestId('mobile-nav-pay')).toBeVisible();
+    await expect(page.getByTestId('mobile-nav-pay')).toHaveCount(0);
+
+    await page.goto('/app/pos');
+    await expect(page.getByRole('button', { name: /Envoyer en cuisine/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Encaisser|Envoyer et payer/i })).toHaveCount(0);
   });
 
   test('6. Cashier login opens POS and the payment-first mobile workspace', async ({
@@ -484,5 +488,47 @@ test.describe('Resto’MAX End-to-End Browser Journeys', () => {
     await page.waitForURL(/\/c\/le-sillage-lagune\/suivi\//);
     await expect(page.getByTestId('tracking-delivery-distance')).toContainText(/km/i);
     await expect(page.getByTestId('tracking-delivery-fee')).toContainText(/FCFA/i);
+  });
+
+  test('8. Owner activation validates the email link, sets a personal password and returns to login', async ({ page }) => {
+    let activationPayload: Record<string, unknown> | null = null;
+    await page.route('**/api/auth/owner-activation/validate?**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          valid: true,
+          ownerName: 'Propriétaire E2E',
+          email: 'owner-e2e@restomax.invalid',
+          restaurantName: 'Restaurant E2E',
+          expiresAt: new Date(Date.now() + 20 * 60_000).toISOString(),
+        }),
+      });
+    });
+    await page.route('**/api/auth/owner-activation/activate', async (route) => {
+      activationPayload = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, activated: true, loginRequired: true }),
+      });
+    });
+
+    await page.goto('/activation-proprietaire?token=owner-e2e-token');
+    await expect(page.getByRole('heading', { name: /Activez votre compte propriétaire/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/activation-proprietaire$/); // one-time token is removed from browser history
+    await expect(page.getByText('owner-e2e@restomax.invalid')).toBeVisible();
+    await page.getByLabel('Votre mot de passe personnel').fill('Owner-E2E-Personal-2026!');
+    await page.getByLabel('Confirmez le mot de passe').fill('Owner-E2E-Personal-2026!');
+    await page.getByRole('button', { name: /Confirmer mon e-mail et activer mon compte/i }).click();
+
+    await expect(page.getByRole('heading', { name: 'Compte activé' })).toBeVisible();
+    expect(activationPayload).toMatchObject({
+      token: 'owner-e2e-token',
+      newPassword: 'Owner-E2E-Personal-2026!',
+      confirmPassword: 'Owner-E2E-Personal-2026!',
+    });
+    await page.getByRole('button', { name: /Accéder à la connexion/i }).click();
+    await expect(page).toHaveURL(/\/connexion$/);
   });
 });

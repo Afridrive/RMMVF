@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { withTransaction, getKnex, generateId } from '../../db.ts';
+import { withTransaction, generateId } from '../../db.ts';
 import { type AuthContext, recordAudit } from '../../auth.ts';
 import { restaurantRepository } from '../../repositories/restaurantRepository.ts';
 import { AppError } from '../errors.ts';
@@ -386,6 +386,7 @@ export async function autoPostOperationalSourceInTx(
       | 'B2B_INVOICE'
       | 'B2B_PAYMENT';
     sourceId: string;
+    force?: boolean;
   },
   trx: Knex | Knex.Transaction,
 ): Promise<boolean> {
@@ -396,7 +397,7 @@ export async function autoPostOperationalSourceInTx(
     .select('auto_accounting_sync')
     .where('id', rid)
     .first()) as { auto_accounting_sync?: number | null } | undefined;
-  if (Number(restRow?.auto_accounting_sync ?? 1) === 0) {
+  if (Number(restRow?.auto_accounting_sync ?? 1) === 0 && !params.force) {
     return false;
   }
 
@@ -509,7 +510,17 @@ export async function autoPostOperationalSourceInTx(
     const rf = (await trx('payment_refunds as pr')
       .leftJoin('payments as p', 'p.id', 'pr.payment_id')
       .leftJoin('orders as o', 'o.id', 'pr.order_id')
-      .select('pr.id', 'pr.amount_xof', 'pr.reason', 'pr.created_at', 'p.method', 'o.order_number')
+      .select(
+        'pr.id',
+        'pr.order_id',
+        'pr.amount_xof',
+        'pr.reason',
+        'pr.created_at',
+        'p.method',
+        'o.order_number',
+        'o.total_xof as order_total_xof',
+        'o.tax_xof as order_tax_xof',
+      )
       .where({ 'pr.id': sourceId, 'pr.restaurant_id': rid })
       .first()) as Record<string, unknown> | undefined;
     if (!rf) return false;
@@ -518,6 +529,63 @@ export async function autoPostOperationalSourceInTx(
     const method = String(rf.method || 'CASH');
     const treasuryAcc = acc(resolvePaymentTreasuryCode(method));
     const orderNum = String(rf.order_number || sourceId);
+
+    // Reverse the VAT portion of the original sale as well as its net revenue.
+    // Allocate VAT cumulatively per order so several partial refunds cannot
+    // accumulate rounding drift and a full refund reverses the original tax.
+    const orderGross = Math.max(0, Math.round(Number(rf.order_total_xof || 0)));
+    const orderTax = Math.min(
+      orderGross,
+      Math.max(0, Math.round(Number(rf.order_tax_xof || 0))),
+    );
+    const previousRefundRows = (await trx('payment_refunds')
+      .select('id', 'amount_xof')
+      .where({ restaurant_id: rid, order_id: String(rf.order_id) })
+      .andWhere((qb) => {
+        qb.where('created_at', '<', String(rf.created_at)).orWhere((sameTimestamp) => {
+          sameTimestamp
+            .where('created_at', String(rf.created_at))
+            .andWhere('id', '<', sourceId);
+        });
+      })
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')) as Array<{ id: string; amount_xof: number | string }>;
+    const previousRefundGross = previousRefundRows.reduce(
+      (sum, row) => sum + Math.max(0, Number(row.amount_xof || 0)),
+      0,
+    );
+    const previousTaxReversed = orderGross > 0
+      ? Math.round(Math.min(orderGross, previousRefundGross) * orderTax / orderGross)
+      : 0;
+    const cumulativeTaxReversed = orderGross > 0
+      ? Math.round(Math.min(orderGross, previousRefundGross + amount) * orderTax / orderGross)
+      : 0;
+    const taxRefund = Math.min(amount, Math.max(0, cumulativeTaxReversed - previousTaxReversed));
+    const revenueRefund = amount - taxRefund;
+    const refundLines: InternalLineInput[] = [];
+    if (revenueRefund > 0) {
+      refundLines.push({
+        accountId: acc('701').id,
+        label: String(rf.reason || `Remboursement ventes ${orderNum}`),
+        debitXof: revenueRefund,
+        creditXof: 0,
+      });
+    }
+    if (taxRefund > 0) {
+      refundLines.push({
+        accountId: acc('4431').id,
+        label: `Annulation TVA collectée · ${orderNum}`,
+        debitXof: taxRefund,
+        creditXof: 0,
+      });
+    }
+    refundLines.push({
+      accountId: treasuryAcc.id,
+      label: `Sortie ${method} · Remboursement`,
+      debitXof: 0,
+      creditXof: amount,
+    });
+
     await postJournalEntryTx(
       {
         rid,
@@ -528,10 +596,7 @@ export async function autoPostOperationalSourceInTx(
         sourceType: 'REFUND',
         sourceId,
         createdByUserId: actorUserId,
-        lines: [
-          { accountId: acc('701').id, label: String(rf.reason || `Remboursement ${orderNum}`), debitXof: amount, creditXof: 0 },
-          { accountId: treasuryAcc.id, label: `Sortie ${method} · Remboursement`, debitXof: 0, creditXof: amount },
-        ],
+        lines: refundLines,
       },
       trx,
       byId,
@@ -908,11 +973,9 @@ export async function syncOperationsToAccounting(auth: AuthContext) {
       .whereIn('p.status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
       .orderBy('p.created_at', 'asc')) as Array<Record<string, unknown>>;
 
-    const paymentMethodById = new Map<string, string>();
     for (const p of payments) {
       const id = String(p.id);
       const method = String(p.method || 'CASH');
-      paymentMethodById.set(id, method);
       const amount = Math.max(0, Math.round(Number(p.amount_xof || 0)));
       if (amount <= 0 || postedKeys.has(`PAYMENT::${id}`)) continue;
 
@@ -950,60 +1013,26 @@ export async function syncOperationsToAccounting(auth: AuthContext) {
       createdCount += 1;
     }
 
-    // 3. Payment Refunds (Treasury journal TR)
-    const refunds = (await trx('payment_refunds as pr')
-      .leftJoin('payments as p', 'p.id', 'pr.payment_id')
-      .leftJoin('orders as o', 'o.id', 'pr.order_id')
-      .select(
-        'pr.id',
-        'pr.payment_id',
-        'pr.amount_xof',
-        'pr.reason',
-        'pr.created_at',
-        'p.method',
-        'o.order_number',
-      )
-      .where('pr.restaurant_id', rid)
-      .orderBy('pr.created_at', 'asc')) as Array<Record<string, unknown>>;
+    // 3. Payment Refunds (Treasury journal TR). Reuse the same posting path
+    // as real-time refunds so the VAT reversal and rounding allocation match.
+    const refunds = (await trx('payment_refunds')
+      .select('id', 'amount_xof')
+      .where('restaurant_id', rid)
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')) as Array<{ id: string; amount_xof: number }>;
 
     for (const rf of refunds) {
       const id = String(rf.id);
       const amount = Math.max(0, Math.round(Number(rf.amount_xof || 0)));
       if (amount <= 0 || postedKeys.has(`REFUND::${id}`)) continue;
-
-      const method = String(rf.method || paymentMethodById.get(String(rf.payment_id)) || 'CASH');
-      const treasuryAcc = acc(resolvePaymentTreasuryCode(method));
-      const orderNum = String(rf.order_number || id);
-      await postJournalEntryTx(
-        {
-          rid,
-          entryDate: String(rf.created_at).slice(0, 10),
-          journalCode: 'TR',
-          reference: orderNum,
-          description: `Remboursement client · ${orderNum}`,
-          sourceType: 'REFUND',
-          sourceId: id,
-          createdByUserId: auth.userId,
-          lines: [
-            {
-              accountId: acc('701').id,
-              label: String(rf.reason || `Remboursement ${orderNum}`),
-              debitXof: amount,
-              creditXof: 0,
-            },
-            {
-              accountId: treasuryAcc.id,
-              label: `Sortie ${method} · Remboursement`,
-              debitXof: 0,
-              creditXof: amount,
-            },
-          ],
-        },
+      const posted = await autoPostOperationalSourceInTx(
+        { rid, actorUserId: auth.userId, sourceType: 'REFUND', sourceId: id, force: true },
         trx,
-        byId,
       );
-      postedKeys.add(`REFUND::${id}`);
-      createdCount += 1;
+      if (posted) {
+        postedKeys.add(`REFUND::${id}`);
+        createdCount += 1;
+      }
     }
 
     // 4. Expenses (excluding PO auto-generated shadow rows, handled by step 5)
@@ -1375,43 +1404,43 @@ export async function getAccountingWorkspace(
       ? (query.journalCode.trim().toUpperCase() as AccountingJournalCode)
       : undefined;
 
-  const conn = getKnex();
-  const accounts = await ensureDefaultChartOfAccounts(rid, conn);
-  const accountById = new Map(accounts.map((a) => [a.id, a]));
-
-  const entriesQb = conn('accounting_entries')
-    .select('*')
-    .where('restaurant_id', rid);
-  if (startDate) entriesQb.andWhere('entry_date', '>=', startDate);
-  if (endDate) entriesQb.andWhere('entry_date', '<=', endDate);
-  if (journalFilter) entriesQb.andWhere('journal_code', journalFilter);
-
-  const entryRows = (await entriesQb
-    .orderBy('entry_date', 'desc')
-    .orderBy('created_at', 'desc')
-    .limit(400)) as Array<Record<string, unknown>>;
-
-  const entryIds = entryRows.map((e) => String(e.id));
-  const linesByEntry = new Map<string, AccountingEntryLine[]>();
-  if (entryIds.length > 0) {
-    const lineRows = (await conn('accounting_entry_lines')
+  return withTransaction(async (trx) => {
+    const accounts = await ensureDefaultChartOfAccounts(rid, trx);
+    const accountById = new Map(accounts.map((a) => [a.id, a]));
+  
+    const entriesQb = trx('accounting_entries')
       .select('*')
-      .where('restaurant_id', rid)
-      .whereIn('entry_id', entryIds)
-      .orderBy('line_order', 'asc')) as Array<Record<string, unknown>>;
-    for (const ln of lineRows) {
-      const eid = String(ln.entry_id);
-      const bucket = linesByEntry.get(eid) || [];
-      bucket.push({
-        id: String(ln.id),
-        entryId: eid,
-        accountId: String(ln.account_id),
-        accountCode: String(ln.account_code),
-        accountLabel: String(ln.account_label),
-        label: String(ln.label || ''),
-        debitXof: Number(ln.debit_xof || 0),
-        creditXof: Number(ln.credit_xof || 0),
-        lineOrder: Number(ln.line_order || 0),
+      .where('restaurant_id', rid);
+    if (startDate) entriesQb.andWhere('entry_date', '>=', startDate);
+    if (endDate) entriesQb.andWhere('entry_date', '<=', endDate);
+    if (journalFilter) entriesQb.andWhere('journal_code', journalFilter);
+  
+    const entryRows = (await entriesQb
+      .orderBy('entry_date', 'desc')
+      .orderBy('created_at', 'desc')
+      .limit(400)) as Array<Record<string, unknown>>;
+  
+    const entryIds = entryRows.map((e) => String(e.id));
+    const linesByEntry = new Map<string, AccountingEntryLine[]>();
+    if (entryIds.length > 0) {
+      const lineRows = (await trx('accounting_entry_lines')
+        .select('*')
+        .where('restaurant_id', rid)
+        .whereIn('entry_id', entryIds)
+        .orderBy('line_order', 'asc')) as Array<Record<string, unknown>>;
+      for (const ln of lineRows) {
+        const eid = String(ln.entry_id);
+        const bucket = linesByEntry.get(eid) || [];
+        bucket.push({
+          id: String(ln.id),
+          entryId: eid,
+          accountId: String(ln.account_id),
+          accountCode: String(ln.account_code),
+          accountLabel: String(ln.account_label),
+          label: String(ln.label || ''),
+          debitXof: Number(ln.debit_xof || 0),
+          creditXof: Number(ln.credit_xof || 0),
+          lineOrder: Number(ln.line_order || 0),
       });
       linesByEntry.set(eid, bucket);
     }
@@ -1436,12 +1465,12 @@ export async function getAccountingWorkspace(
   }));
 
   // Aggregate all period lines (regardless of journal filter) for Trial Balance & Statements
-  const aggQb = conn('accounting_entry_lines as l')
+  const aggQb = trx('accounting_entry_lines as l')
     .join('accounting_entries as e', 'e.id', 'l.entry_id')
     .select(
       'l.account_id as accountId',
-      conn.raw('COALESCE(SUM(l.debit_xof), 0) as debitTotal'),
-      conn.raw('COALESCE(SUM(l.credit_xof), 0) as creditTotal'),
+      trx.raw('COALESCE(SUM(l.debit_xof), 0) as debitTotal'),
+      trx.raw('COALESCE(SUM(l.credit_xof), 0) as creditTotal'),
     )
     .where('l.restaurant_id', rid);
   if (startDate) aggQb.andWhere('e.entry_date', '>=', startDate);
@@ -1491,7 +1520,7 @@ export async function getAccountingWorkspace(
   let ledger: AccountingLedgerMovement[] = [];
   if (requestedAccountId && accountById.has(requestedAccountId)) {
     const selectedAcc = accountById.get(requestedAccountId)!;
-    const ledgerQb = conn('accounting_entry_lines as l')
+    const ledgerQb = trx('accounting_entry_lines as l')
       .join('accounting_entries as e', 'e.id', 'l.entry_id')
       .select(
         'e.id as entryId',
@@ -1604,6 +1633,7 @@ export async function getAccountingWorkspace(
     ledger,
     incomeStatement,
   };
+  });
 }
 
 export async function createAccountingAccount(
@@ -1772,6 +1802,7 @@ export async function reverseAccountingEntry(
     const original = (await trx('accounting_entries')
       .select('*')
       .where({ id: entryId, restaurant_id: rid })
+      .forUpdate()
       .first()) as Record<string, unknown> | undefined;
     if (!original) {
       throw new AppError(404, 'Écriture comptable introuvable.');

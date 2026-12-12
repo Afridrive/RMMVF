@@ -205,9 +205,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
 
     const cleanEmail = ownerEmail.trim().toLowerCase();
     const existing = await superadminRepository.findUserByEmail(cleanEmail);
-    if (existing) {
-      throw new AppError(409, 'Email propriétaire déjà utilisé.');
-    }
+    if (existing) throw new AppError(409, 'Email propriétaire déjà utilisé.');
 
     const plan = await superadminRepository.findPlanByCodeOrDefault(
       String(planCode || 'PROFESSIONNEL').toUpperCase(),
@@ -215,13 +213,10 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
     const now = new Date().toISOString();
     const rid = generateId('rest');
     const uid = generateId('usr');
-    const slugBase = name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    const slug = `${slugBase || 'restaurant'}-${Math.floor(100 + Math.random() * 900)}`;
-    const tempPassword = crypto.randomBytes(9).toString('base64url');
-    const resetCode = generateSecureTokenCode();
+    const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const slug = `${slugBase || 'restaurant'}-${crypto.randomInt(100, 1000)}`;
+    const activationCode = generateSecureTokenCode();
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
 
     try {
       await withTransaction(async (trx) => {
@@ -235,7 +230,6 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
             phone: String(phone || '').trim(),
             city: String(city || 'Abidjan').trim() || 'Abidjan',
             ownerName: ownerName.trim(),
-            passwordHash: bcrypt.hashSync(tempPassword, 10),
             planId: plan.id,
             now,
             periodEnd: new Date(Date.now() + 30 * 86_400_000).toISOString(),
@@ -247,9 +241,9 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
           {
             userId: uid,
             email: cleanEmail,
-            tokenHash: hashAuthToken(resetCode),
-            tokenType: 'PASSWORD_RESET',
-            expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
+            tokenHash: hashAuthToken(activationCode),
+            tokenType: 'OWNER_ACTIVATION',
+            expiresAt,
           },
           trx,
         );
@@ -259,10 +253,10 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
           actorEmail: auth.email,
           actorRole: 'SUPER_ADMIN',
           restaurantId: rid,
-          action: 'RESTAURANT_CREATED_BY_ADMIN',
-          targetType: 'RESTAURANT',
-          targetId: rid,
-          details: `${name.trim()} (${plan.code})`,
+          action: 'OWNER_ACTIVATION_INVITATION_CREATED',
+          targetType: 'USER',
+          targetId: uid,
+          details: `Invitation propriétaire créée pour ${cleanEmail}; expiration 30 minutes.`,
         });
       });
     } catch (err) {
@@ -275,36 +269,90 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
     const emailPayload = {
       to: cleanEmail,
       fullName: ownerName.trim(),
-      type: 'PASSWORD_RESET' as const,
-      actionUrl: `${cleanBase}/reinitialiser-mot-de-passe?token=${encodeURIComponent(resetCode)}`,
-      tokenCode: resetCode,
+      type: 'OWNER_ACTIVATION' as const,
+      actionUrl: `${cleanBase}/activation-proprietaire?token=${encodeURIComponent(activationCode)}`,
+      tokenCode: activationCode,
+      restaurantName: name.trim(),
       smtpConfig,
     };
     const emailResult = await sendAuthTransactionalEmail(emailPayload);
-    if (emailResult.status === 'FAILED') {
-      await enqueueFailedEmail({
-        restaurantId: rid,
-        jobType: 'AUTH_TRANSACTIONAL',
-        recipientEmail: cleanEmail,
-        subject: '[Resto’MAX] Réinitialisation de votre mot de passe',
-        payload: emailPayload,
-        errorMessage: emailResult.errorMessage,
-      });
-    }
+    // Never persist a raw activation token in the generic email queue. The admin can safely issue a fresh invitation if delivery fails.
 
     broadcastSuperAdminEvent('restaurant:created', { restaurantId: rid });
-
     return {
       id: rid,
       planCode: plan.code,
-      tempPassword,
+      ownerActivation: 'PENDING',
+      invitationExpiresAt: expiresAt,
       emailStatus: emailResult.status,
-      ...(process.env.NODE_ENV !== 'production' &&
-      !isEnvSmtpConfigured() &&
-      !isSmtpAvailable(smtpConfig)
-        ? { previewResetToken: resetCode }
-        : {}),
     };
+  }
+
+  async resendOwnerActivation(auth: AuthContext, restaurantId: string, baseUrl?: string) {
+    let owner: {
+      userId: string;
+      email: string;
+      fullName: string;
+      restaurantName: string;
+      restaurantStatus: string;
+      restaurantDeletedAt: string | null;
+      restaurantActivationPending: number | boolean;
+      userStatus: string;
+      activationPending: number | boolean;
+      memberStatus: string;
+    } | undefined;
+    const code = generateSecureTokenCode();
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+
+    await withTransaction(async (trx) => {
+      const pending = await superadminRepository.findPendingOwnerActivation(restaurantId, trx);
+      if (!pending) throw new AppError(404, 'Aucune invitation propriétaire en attente.');
+      owner = pending;
+      if (owner.userStatus !== 'ACTIVE' || !owner.activationPending || !owner.restaurantActivationPending || owner.memberStatus !== 'PENDING') {
+        throw new AppError(409, 'Le compte propriétaire n’est pas en attente d’activation.');
+      }
+      if (owner.restaurantDeletedAt || owner.restaurantStatus === 'DELETED') {
+        throw new AppError(409, 'Le restaurant a été supprimé.');
+      }
+      if (owner.restaurantStatus !== 'ACTIVE') {
+        throw new AppError(409, 'Le restaurant doit être actif pour renvoyer l’invitation.');
+      }
+
+      await authRepository.invalidateUnusedAuthTokens(owner.userId, 'OWNER_ACTIVATION', trx);
+      await authRepository.createAuthToken({
+        userId: owner.userId,
+        email: owner.email,
+        tokenHash: hashAuthToken(code),
+        tokenType: 'OWNER_ACTIVATION',
+        expiresAt,
+      }, trx);
+      await recordAudit(trx, {
+        actorUserId: auth.userId,
+        actorEmail: auth.email,
+        actorRole: 'SUPER_ADMIN',
+        restaurantId,
+        action: 'OWNER_ACTIVATION_INVITATION_RESENT',
+        targetType: 'USER',
+        targetId: owner.userId,
+        details: 'Nouvelle invitation propriétaire émise; anciens jetons invalidés.',
+      });
+    });
+
+    if (!owner) throw new AppError(500, 'Invitation propriétaire introuvable après verrouillage.');
+    const cleanBase = (baseUrl || process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const smtpConfig = await resolvePlatformSmtpConfig();
+    const payload = {
+      to: owner.email,
+      fullName: owner.fullName,
+      type: 'OWNER_ACTIVATION' as const,
+      actionUrl: `${cleanBase}/activation-proprietaire?token=${encodeURIComponent(code)}`,
+      tokenCode: code,
+      restaurantName: owner.restaurantName,
+      smtpConfig,
+    };
+    const emailResult = await sendAuthTransactionalEmail(payload);
+    // Do not persist raw activation links in the generic email queue.
+    return { ok: true, ownerActivation: 'PENDING', invitationExpiresAt: expiresAt, emailStatus: emailResult.status };
   }
 
   async updateRestaurantStatus(
@@ -1104,11 +1152,9 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       restaurantId: created.id,
       alreadyConverted: false,
       planCode: created.planCode,
-      tempPassword: created.tempPassword,
+      ownerActivation: created.ownerActivation,
+      invitationExpiresAt: created.invitationExpiresAt,
       emailStatus: created.emailStatus,
-      ...(created.previewResetToken
-        ? { previewResetToken: created.previewResetToken }
-        : {}),
     };
   }
 

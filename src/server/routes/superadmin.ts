@@ -40,6 +40,10 @@ superAdminRouter.post(
   validateBody(createRestaurantAdminSchema),
   superadminController.createRestaurant,
 );
+superAdminRouter.post(
+  '/restaurants/:id/resend-owner-invitation',
+  superadminController.resendOwnerActivation,
+);
 superAdminRouter.patch(
   '/restaurants/:id',
   validateBody(updateRestaurantAdminSchema),

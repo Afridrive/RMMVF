@@ -1,4 +1,4 @@
-import { getKnex } from '../../db.ts';
+import { withTransaction } from '../../knex.ts';
 import { verifyOrderTrackingToken } from '../../auth.ts';
 import { publicRepository } from '../../repositories/publicRepository.ts';
 import { consumeRateLimit } from '../../rateLimit.ts';
@@ -70,39 +70,40 @@ async function createReviewForTrackedOrder(
     .trim()
     .slice(0, 80);
 
-  const ordRow = (await getKnex()('orders')
-    .select('restaurant_id')
-    .where('id', String(order.id))
-    .first()) as { restaurant_id: string } | undefined;
-  if (!ordRow) {
-    throw new AppError(404, 'Commande introuvable.');
-  }
+  const result = await withTransaction(async (trx) => {
+    const ordRow = (await trx('orders')
+      .select('restaurant_id')
+      .where('id', String(order.id))
+      .first()) as { restaurant_id: string } | undefined;
+    if (!ordRow) throw new AppError(404, 'Commande introuvable.');
 
-  const orderType = String(order.order_type || 'QR_TABLE');
-  const channel =
-    orderType === 'CLICK_COLLECT' || orderType === 'DELIVERY'
-      ? 'STOREFRONT_ORDER'
-      : 'QR_ORDER';
+    const orderType = String(order.order_type || 'QR_TABLE');
+    const channel =
+      orderType === 'CLICK_COLLECT' || orderType === 'DELIVERY'
+        ? 'STOREFRONT_ORDER'
+        : 'QR_ORDER';
 
-  const created = await publicRepository.insertCustomerReview({
-    restaurantId: ordRow.restaurant_id,
-    orderId: String(order.id),
-    orderNumber: String(order.order_number),
-    tableLabel: String(order.table_label || orderType || ''),
-    customerName,
-    rating: parsed.rating,
-    serviceRating: parsed.serviceRating,
-    foodRating: parsed.foodRating,
-    speedRating: parsed.speedRating,
-    waiterName: parsed.waiterName,
-    channel,
-    comment: parsed.comment,
+    const created = await publicRepository.insertCustomerReview({
+      restaurantId: ordRow.restaurant_id,
+      orderId: String(order.id),
+      orderNumber: String(order.order_number),
+      tableLabel: String(order.table_label || orderType || ''),
+      customerName,
+      rating: parsed.rating,
+      serviceRating: parsed.serviceRating,
+      foodRating: parsed.foodRating,
+      speedRating: parsed.speedRating,
+      waiterName: parsed.waiterName,
+      channel,
+      comment: parsed.comment,
+    }, trx);
+    return { restaurantId: ordRow.restaurant_id, review: created };
   });
 
-  broadcastRestaurantEvent(ordRow.restaurant_id, 'review:created', {
-    review: created,
+  broadcastRestaurantEvent(result.restaurantId, 'review:created', {
+    review: result.review,
   });
-  return { review: created };
+  return { review: result.review };
 }
 
 export async function submitQrReview(
@@ -110,7 +111,7 @@ export async function submitQrReview(
   orderId: string,
   body: Record<string, unknown>,
 ) {
-  const tracked = await publicRepository.findTrackedQrOrder(token, orderId);
+  const tracked = await withTransaction((trx) => publicRepository.findTrackedQrOrder(token, orderId, trx));
   if (!tracked) {
     throw new AppError(404, 'Commande introuvable pour cette table.');
   }
@@ -122,7 +123,7 @@ export async function submitStorefrontReview(
   orderId: string,
   body: Record<string, unknown>,
 ) {
-  const tracked = await publicRepository.findTrackedStorefrontOrder(slug, orderId);
+  const tracked = await withTransaction((trx) => publicRepository.findTrackedStorefrontOrder(slug, orderId, trx));
   if (!tracked) {
     throw new AppError(404, 'Commande introuvable.');
   }
@@ -150,7 +151,7 @@ export async function submitQrServiceRating(
     'Trop d’évaluations envoyées en peu de temps. Veuillez patienter un instant.',
   );
 
-  const qrRow = await publicRepository.findQrContextByToken(token);
+  const qrRow = await withTransaction((trx) => publicRepository.findQrContextByToken(token, trx));
   if (!qrRow) {
     throw new AppError(404, 'QR code introuvable ou invalide.');
   }
@@ -167,7 +168,7 @@ export async function submitQrServiceRating(
     String(body?.customerName || 'Client salle').trim().slice(0, 80) || 'Client salle';
   const restaurantId = String(qrRow.restaurant_id);
 
-  const created = await publicRepository.insertCustomerReview({
+  const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
     restaurantId,
     orderId: null,
     orderNumber: '',
@@ -180,12 +181,12 @@ export async function submitQrServiceRating(
     waiterName: parsed.waiterName,
     channel: 'QR_SERVICE',
     comment: parsed.comment,
-  });
+  }, trx));
 
   broadcastRestaurantEvent(restaurantId, 'review:created', { review: created });
   return {
     review: created,
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
   };
 }
 
@@ -193,7 +194,7 @@ export async function submitStorefrontServiceRating(
   slug: string,
   body: Record<string, unknown>,
 ) {
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findStorefrontBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Vitrine restaurant introuvable.');
   }
@@ -208,7 +209,7 @@ export async function submitStorefrontServiceRating(
     'Client en ligne';
   const restaurantId = String(resto.id);
 
-  const created = await publicRepository.insertCustomerReview({
+  const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
     restaurantId,
     orderId: null,
     orderNumber: '',
@@ -221,17 +222,17 @@ export async function submitStorefrontServiceRating(
     waiterName: parsed.waiterName,
     channel: 'STOREFRONT_SERVICE',
     comment: parsed.comment,
-  });
+  }, trx));
 
   broadcastRestaurantEvent(restaurantId, 'review:created', { review: created });
   return {
     review: created,
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
   };
 }
 
 export async function getPublicReviewsContext(slug: string) {
-  const resto = await publicRepository.findActiveRestaurantBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findActiveRestaurantBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
@@ -252,9 +253,9 @@ export async function getPublicReviewsContext(slug: string) {
       address: String(resto.address || ''),
       openingHours: String(resto.opening_hours || ''),
     },
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
-    waiters: await publicRepository.findServiceWaiterNames(restaurantId),
-    recentReviews: await publicRepository.findPublicRecentReviews(restaurantId, 30),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
+    waiters: await withTransaction((trx) => publicRepository.findServiceWaiterNames(restaurantId, trx)),
+    recentReviews: await withTransaction((trx) => publicRepository.findPublicRecentReviews(restaurantId, 30, trx)),
   };
 }
 
@@ -262,7 +263,7 @@ export async function submitPublicServiceRatingBySlug(
   slug: string,
   body: Record<string, unknown>,
 ) {
-  const resto = await publicRepository.findActiveRestaurantBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findActiveRestaurantBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
@@ -282,7 +283,7 @@ export async function submitPublicServiceRatingBySlug(
     'Salle / Lien public';
   const restaurantId = String(resto.id);
 
-  const created = await publicRepository.insertCustomerReview({
+  const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
     restaurantId,
     orderId: null,
     orderNumber: '',
@@ -295,12 +296,12 @@ export async function submitPublicServiceRatingBySlug(
     waiterName: parsed.waiterName,
     channel: 'PUBLIC_LINK',
     comment: parsed.comment,
-  });
+  }, trx));
 
   broadcastRestaurantEvent(restaurantId, 'review:created', { review: created });
   return {
     review: created,
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
-    recentReviews: await publicRepository.findPublicRecentReviews(restaurantId, 30),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
+    recentReviews: await withTransaction((trx) => publicRepository.findPublicRecentReviews(restaurantId, 30, trx)),
   };
 }

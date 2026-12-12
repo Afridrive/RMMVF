@@ -11,6 +11,7 @@ import { awardLoyaltyPointsOnPaidOrder } from '../pricingEngine.ts';
 import {
   normalizePaymentProvider,
   verifyUniversalWebhookSignature,
+  verifyWaveWebhookSignature,
 } from '../paymentGatewayService.ts';
 import { recordDomainFailure, recordDomainSuccess } from '../observabilityService.ts';
 
@@ -55,43 +56,82 @@ export async function handleUniversalPaymentWebhook(
       ? (dataObj.invoice as Record<string, unknown>)
       : {};
 
-  const hintedRestaurantId = pickString(
-    metaObj,
-    'restaurant_id',
-    'restaurantId',
+  const providerName = normalizePaymentProvider(
+    pickString(body, 'provider') || pickString(dataObj, 'provider') || 'UNIVERSAL_API',
   );
+  if (providerName === 'ORANGE_MONEY' || providerName === 'MTN_MOMO') {
+    throw new AppError(
+      503,
+      'Le webhook de ce fournisseur est désactivé tant que son adaptateur natif et ses identifiants marchands ne sont pas configurés.',
+    );
+  }
+
+  const eventType = pickString(body, 'type').toLowerCase();
+  const waveClientReference =
+    providerName === 'WAVE' ? pickString(dataObj, 'client_reference') : '';
+  const waveReferenceParts = waveClientReference.split(':');
+  const waveRestaurantId =
+    providerName === 'WAVE' && waveReferenceParts.length === 2
+      ? waveReferenceParts[0]
+      : '';
+  const waveTargetId =
+    providerName === 'WAVE'
+      ? waveReferenceParts.length === 2
+        ? waveReferenceParts[1]
+        : waveClientReference
+      : '';
+
+  const hintedRestaurantId =
+    pickString(metaObj, 'restaurant_id', 'restaurantId') || waveRestaurantId;
   let restaurantWebhookSecret = '';
   if (hintedRestaurantId) {
     const restRow = await publicRepository.findRestaurantPaymentConfigById(
       hintedRestaurantId,
     );
     if (restRow?.payment_webhook_secret) {
-      restaurantWebhookSecret = decryptSecret(String(restRow.payment_webhook_secret));
+      restaurantWebhookSecret = String(restRow.payment_webhook_secret);
     }
   }
 
-  const signatureOk = await verifyUniversalWebhookSignature({
-    payload: body || {},
-    rawBody,
-    signatureHeader,
-    restaurantWebhookSecret,
-  });
+  const signatureOk =
+    providerName === 'WAVE'
+      ? await verifyWaveWebhookSignature({
+          rawBody,
+          signatureHeader,
+          restaurantWebhookSecret,
+        })
+      : await verifyUniversalWebhookSignature({
+          payload: body || {},
+          rawBody,
+          signatureHeader,
+          restaurantWebhookSecret,
+        });
   if (!signatureOk) {
     recordDomainFailure('payment_webhook', 'Signature webhook paiement invalide.');
     throw new AppError(401, 'Signature webhook paiement invalide.');
   }
 
-  const providerName = normalizePaymentProvider(
-    pickString(body, 'provider') || pickString(dataObj, 'provider') || 'UNIVERSAL_API',
-  );
-  const rawStatus = pickString(dataObj, 'status', 'event_status', 'state')
-    .toLowerCase();
-  const normalizedStatus =
+  const rawStatus = pickString(
+    dataObj,
+    'payment_status',
+    'status',
+    'event_status',
+    'state',
+  ).toLowerCase();
+  let normalizedStatus =
     rawStatus === 'paid' || rawStatus === 'succeeded' ? 'completed' : rawStatus;
+  // Wave can emit several failed attempts before the checkout is eventually paid.
+  // A payment_failed event is therefore non-terminal and must not close the payment.
+  if (providerName === 'WAVE' && eventType === 'checkout.session.payment_failed') {
+    normalizedStatus = 'pending';
+  }
 
-  const invoiceId = pickString(metaObj, 'invoice_id', 'invoiceId');
-  const paymentId = pickString(metaObj, 'payment_id', 'paymentId');
-  const reservationId = pickString(metaObj, 'reservation_id', 'reservationId');
+  const invoiceId =
+    pickString(metaObj, 'invoice_id', 'invoiceId') || waveTargetId;
+  const paymentId =
+    pickString(metaObj, 'payment_id', 'paymentId') || waveTargetId;
+  const reservationId =
+    pickString(metaObj, 'reservation_id', 'reservationId') || waveTargetId;
   const paymentToken =
     pickString(dataObj, 'payment_token', 'token', 'session_id', 'id') ||
     pickString(invoiceObj, 'token');
@@ -103,32 +143,72 @@ export async function handleUniversalPaymentWebhook(
     pickString(dataObj, 'currency') ||
     pickString(invoiceObj, 'currency') ||
     pickString(metaObj, 'currency') ||
-    'XOF'
+    ''
   ).toUpperCase();
 
+  const providerEventId = pickString(body, 'id', 'event_id', 'eventId');
   const payloadHash = crypto
     .createHash('sha256')
-    .update(JSON.stringify(body || {}))
+    .update(typeof rawBody === 'string' && rawBody.length > 0 ? rawBody : JSON.stringify(body || {}))
     .digest('hex');
-  const eventKey = crypto
-    .createHash('sha256')
-    .update(
-      `${providerName}|${paymentToken}|${paymentId || invoiceId || reservationId}|${normalizedStatus}|${reportedTotalRaw ?? ''}|${reportedCurrency}`,
-    )
-    .digest('hex');
+  const eventKey = providerEventId
+    ? crypto
+        .createHash('sha256')
+        .update(providerName + '|event|' + providerEventId)
+        .digest('hex')
+    : crypto
+        .createHash('sha256')
+        .update(
+          `${providerName}|${paymentToken}|${paymentId || invoiceId || reservationId}|${normalizedStatus}|${reportedTotalRaw ?? ''}|${reportedCurrency}`,
+        )
+        .digest('hex');
   const nowIso = new Date().toISOString();
 
   const priorEvent = await publicRepository.findWebhookEventByKey(eventKey);
-  if (priorEvent && String(priorEvent.status) === 'PROCESSED') {
-    return {
-      ok: true,
-      deduplicated: true,
-      status: normalizedStatus,
-      targetId: priorEvent.target_id ? String(priorEvent.target_id) : undefined,
-    };
+  if (priorEvent) {
+    const priorPayloadHash = String(priorEvent.payload_hash || '');
+    // Only provider-supplied event IDs are stable replay identifiers; fallback fingerprints can collide for malformed payload variants.
+    if (providerEventId && priorPayloadHash && priorPayloadHash !== payloadHash) {
+      throw new AppError(409, 'Identifiant d’événement webhook réutilisé avec un contenu différent.');
+    }
+    if (String(priorEvent.status) === 'PROCESSED') {
+      return {
+        ok: true,
+        deduplicated: true,
+        status: normalizedStatus,
+        targetId: priorEvent.target_id ? String(priorEvent.target_id) : undefined,
+      };
+    }
+    if (String(priorEvent.status) === 'IGNORED') {
+      return { ok: true, ignored: true, deduplicated: true, status: normalizedStatus };
+    }
+    if (String(priorEvent.status) === 'REJECTED') {
+      throw new AppError(400, String(priorEvent.error_message || 'Webhook déjà rejeté.'));
+    }
   }
 
-  if (reportedCurrency && reportedCurrency !== 'XOF') {
+  // Wave may send payment_failed events without amount/currency fields and may
+  // send several failed attempts before a later successful attempt. A failure
+  // notification is informational: acknowledge it without closing the payment.
+  if (providerName === 'WAVE' && eventType === 'checkout.session.payment_failed') {
+    await publicRepository.recordWebhookEvent({
+      id: generateId('whev'),
+      provider: providerName,
+      eventKey,
+      providerToken: paymentToken || null,
+      targetType: 'ORDER_PAYMENT',
+      targetId: waveTargetId || null,
+      restaurantId: hintedRestaurantId || null,
+      status: 'IGNORED',
+      amountXof: reportedTotalRaw !== undefined ? Math.round(reportedTotalRaw) : null,
+      currency: reportedCurrency || null,
+      payloadHash,
+      now: nowIso,
+    });
+    return { ok: true, ignored: true, status: 'pending' };
+  }
+
+  if (reportedCurrency !== 'XOF') {
     await publicRepository.recordWebhookEvent({
       id: generateId('whev'),
       provider: providerName,

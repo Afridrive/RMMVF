@@ -1,3 +1,4 @@
+
 import { z } from 'zod';
 
 const emailSchema = z
@@ -10,7 +11,10 @@ const emailSchema = z
 const pinSchema = z
   .string()
   .trim()
-  .regex(/^\d{4,6}$/, 'Le code PIN doit contenir entre 4 et 6 chiffres.');
+  .regex(
+    /^\d{4,6}$/,
+    'Le code PIN doit contenir entre 4 et 6 chiffres.',
+  );
 
 const loginIdentifierSchema = z
   .string({ message: 'Identifiant ou adresse e-mail requis.' })
@@ -30,7 +34,13 @@ export const loginSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    const raw = (val.identifier ?? val.email ?? val.username ?? '').trim();
+    const raw = (
+      val.identifier ??
+      val.email ??
+      val.username ??
+      ''
+    ).trim();
+
     if (!raw) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -39,6 +49,7 @@ export const loginSchema = z
       });
       return;
     }
+
     if (raw.includes('@')) {
       if (!z.string().email().safeParse(raw).success) {
         ctx.addIssue({
@@ -161,6 +172,18 @@ export const switchVenueSchema = z
   })
   .strict();
 
+export const activateOwnerSchema = z
+  .object({
+    token: z.string().trim().regex(/^[a-f0-9]{48}$/i, 'Jeton d’activation invalide.'),
+    newPassword: z.string().min(10).max(200),
+    confirmPassword: z.string().min(10).max(200),
+  })
+  .strict()
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    message: 'Les mots de passe ne correspondent pas.',
+    path: ['confirmPassword'],
+  });
+
 export const activateStaffSchema = z
   .object({
     token: z
@@ -172,8 +195,29 @@ export const activateStaffSchema = z
       .string({ message: 'Mot de passe personnel requis.' })
       .min(8, 'Le mot de passe doit contenir au moins 8 caractères.')
       .max(200),
-    pin: z
-      .union([pinSchema, z.literal('')])
-      .optional(),
+    pin: z.union([pinSchema, z.literal('')]).optional(),
+  })
+  .strict();
+
+/**
+ * Validation stricte de l'activation du premier Super-admin.
+ */
+export const activateInitialSuperAdminSchema = z
+  .object({
+    token: z
+      .string({ message: 'Jeton d’activation requis.' })
+      .trim()
+      .regex(
+        /^[a-f0-9]{48}$/i,
+        'Jeton d’activation invalide.',
+      ),
+    newPassword: z
+      .string({ message: 'Mot de passe requis.' })
+      .min(12, 'Le mot de passe doit contenir au moins 12 caractères.')
+      .max(200)
+      .regex(/[a-z]/, 'Ajoutez une lettre minuscule.')
+      .regex(/[A-Z]/, 'Ajoutez une lettre majuscule.')
+      .regex(/[0-9]/, 'Ajoutez un chiffre.')
+      .regex(/[^A-Za-z0-9]/, 'Ajoutez un caractère spécial.'),
   })
   .strict();

@@ -85,6 +85,7 @@ export function ManagementSuppliersSection({
   });
   const [payTarget, setPayTarget] = useState<UnpaidPoRow | null>(null);
   const [payForm, setPayForm] = useState({
+    idempotencyKey: globalThis.crypto.randomUUID(),
     amountXof: 0,
     treasuryAccountId: accounts[0]?.id || '',
     paymentMethod: 'CASH',
@@ -93,6 +94,7 @@ export function ManagementSuppliersSection({
   });
   const [showDirectPay, setShowDirectPay] = useState(false);
   const [directPayForm, setDirectPayForm] = useState({
+    idempotencyKey: globalThis.crypto.randomUUID(),
     supplierId: suppliers[0]?.id || '',
     amountXof: 10000,
     treasuryAccountId: accounts[0]?.id || '',
@@ -131,6 +133,7 @@ export function ManagementSuppliersSection({
       await apiFetch('/api/restaurant/management/suppliers/payments', {
         method: 'POST',
         body: JSON.stringify({
+          idempotencyKey: payForm.idempotencyKey,
           purchaseOrderId: payTarget.id,
           supplierId: payTarget.supplierId,
           supplierName: payTarget.supplierName,
@@ -143,6 +146,7 @@ export function ManagementSuppliersSection({
       });
       notify('Règlement fournisseur enregistré, trésorerie débitée et compte 401 apuré.', 'success');
       setPayTarget(null);
+      setPayForm((p) => ({ ...p, idempotencyKey: globalThis.crypto.randomUUID() }));
       onReload();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erreur règlement fournisseur.', 'error');
@@ -155,6 +159,7 @@ export function ManagementSuppliersSection({
       await apiFetch('/api/restaurant/management/suppliers/payments', {
         method: 'POST',
         body: JSON.stringify({
+          idempotencyKey: directPayForm.idempotencyKey,
           supplierId: directPayForm.supplierId || null,
           treasuryAccountId: directPayForm.treasuryAccountId || accounts[0]?.id || null,
           paymentMethod: directPayForm.paymentMethod,
@@ -165,6 +170,7 @@ export function ManagementSuppliersSection({
       });
       notify('Règlement fournisseur enregistré et comptabilisé.', 'success');
       setShowDirectPay(false);
+      setDirectPayForm((p) => ({ ...p, idempotencyKey: globalThis.crypto.randomUUID() }));
       onReload();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erreur règlement fournisseur.', 'error');
@@ -197,6 +203,7 @@ export function ManagementSuppliersSection({
               onClick={() => {
                 setDirectPayForm((p) => ({
                   ...p,
+                  idempotencyKey: globalThis.crypto.randomUUID(),
                   supplierId: p.supplierId || suppliers[0]?.id || '',
                   treasuryAccountId: p.treasuryAccountId || accounts[0]?.id || '',
                 }));
@@ -477,6 +484,7 @@ export function ManagementSuppliersSection({
                           onClick={() => {
                             setPayTarget(po);
                             setPayForm({
+                              idempotencyKey: globalThis.crypto.randomUUID(),
                               amountXof: po.remainingXof,
                               treasuryAccountId: accounts[0]?.id || '',
                               paymentMethod: 'CASH',

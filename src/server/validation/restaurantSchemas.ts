@@ -1159,6 +1159,11 @@ export const updateSupplierSchema = createSupplierSchema
 
 export const recordSupplierPaymentSchema = z
   .object({
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(16, 'Clé d’idempotence obligatoire.')
+      .max(120),
     purchaseOrderId: z.string().trim().max(80).nullable().optional(),
     supplierId: z.string().trim().max(80).nullable().optional(),
     supplierName: z.string().trim().max(140).optional(),

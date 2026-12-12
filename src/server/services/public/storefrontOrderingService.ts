@@ -1,4 +1,4 @@
-import { generateId, getKnex } from '../../db.ts';
+import { generateId } from '../../db.ts';
 import { withTransaction } from '../../knex.ts';
 import {
   createOrderTrackingToken,
@@ -34,7 +34,8 @@ import {
 } from './shared.ts';
 
 export async function getStorefrontContext(slug: string) {
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  return withTransaction(async (trx) => {
+  const resto = await publicRepository.findStorefrontBySlug(slug, trx);
   if (!resto) {
     throw new AppError(404, 'Vitrine restaurant introuvable.');
   }
@@ -47,10 +48,10 @@ export async function getStorefrontContext(slug: string) {
   }
 
   const restaurantId = String(resto.id);
-  const catalog = await mapPublicCatalog(restaurantId);
-  const ratingSummary = await publicRepository.findPublicRatingStats(restaurantId);
-  const waiters = await publicRepository.findServiceWaiterNames(restaurantId);
-  const recentReviews = await publicRepository.findPublicRecentReviews(restaurantId, 15);
+  const catalog = await mapPublicCatalog(restaurantId, trx);
+  const ratingSummary = await publicRepository.findPublicRatingStats(restaurantId, trx);
+  const waiters = await publicRepository.findServiceWaiterNames(restaurantId, trx);
+  const recentReviews = await publicRepository.findPublicRecentReviews(restaurantId, 15, trx);
 
   return {
     restaurant: {
@@ -89,6 +90,7 @@ export async function getStorefrontContext(slug: string) {
     items: catalog.items,
     combos: catalog.combos,
   };
+  });
 }
 
 export async function lookupPublicLoyaltyBySlug(
@@ -104,15 +106,17 @@ export async function lookupPublicLoyaltyBySlug(
     'Trop de vérifications fidélité en peu de temps. Veuillez patienter un instant.',
   );
 
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  return withTransaction(async (trx) => {
+  const resto = await publicRepository.findStorefrontBySlug(slug, trx);
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
-  const info = await resolveLoyaltyForPhone(getKnex(), String(resto.id), phone);
+  const info = await resolveLoyaltyForPhone(trx, String(resto.id), phone);
   if (!info) {
     throw new AppError(400, 'Numéro de téléphone invalide.');
   }
   return info;
+  });
 }
 
 export async function submitStorefrontOrder(
@@ -150,7 +154,7 @@ export async function submitStorefrontOrder(
     throw new AppError(400, 'Votre panier est vide.');
   }
 
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findStorefrontBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Vitrine restaurant introuvable.');
   }
@@ -403,11 +407,12 @@ export async function submitStorefrontOrder(
     ) {
       const payKey = cleanIdempotencyKey ? `${cleanIdempotencyKey}#pay` : null;
       const existingPay = payKey
-        ? await publicRepository.findQrPaymentByIdempotencyKey(restaurantId, payKey)
-        : await publicRepository.findPendingPaymentForOrder(
+        ? await withTransaction((trx) => publicRepository.findQrPaymentByIdempotencyKey(restaurantId, payKey, trx))
+        : await withTransaction((trx) => publicRepository.findPendingPaymentForOrder(
             restaurantId,
             existingOrderId,
-          );
+            trx,
+          ));
       if (existingPay) {
         return {
           deduplicated: true,
@@ -505,10 +510,11 @@ export async function submitStorefrontOrder(
   };
 
   if (cleanIdempotencyKey) {
-    const existing = await publicRepository.findOrderByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findOrderByIdempotencyKey(
       restaurantId,
       cleanIdempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       return handleExistingStorefrontOrder(existing);
     }
@@ -921,7 +927,7 @@ export async function trackStorefrontOrder(
   orderId: string,
   trackingToken = '',
 ) {
-  const result = await publicRepository.findTrackedStorefrontOrder(slug, orderId);
+  const result = await withTransaction((trx) => publicRepository.findTrackedStorefrontOrder(slug, orderId, trx));
   if (!result) {
     throw new AppError(404, 'Commande introuvable.');
   }
@@ -1000,7 +1006,7 @@ export async function payStorefrontOrder(
     throw new AppError(400, 'Moyen de paiement mobile ou carte invalide.');
   }
 
-  const order = await publicRepository.findOrderForStorefrontPayment(slug, orderId);
+  const order = await withTransaction((trx) => publicRepository.findOrderForStorefrontPayment(slug, orderId, trx));
   if (!order) {
     throw new AppError(404, 'Commande en ligne introuvable.');
   }
@@ -1032,10 +1038,11 @@ export async function payStorefrontOrder(
     ? String(body.idempotencyKey).trim().slice(0, 100)
     : null;
   if (idempotencyKey) {
-    const existing = await publicRepository.findQrPaymentByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findQrPaymentByIdempotencyKey(
       order.restaurant_id,
       idempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       if (
         String(existing.method) !== method ||
@@ -1055,10 +1062,11 @@ export async function payStorefrontOrder(
     }
   }
 
-  const existingPending = await publicRepository.findPendingPaymentForOrder(
+  const existingPending = await withTransaction((trx) => publicRepository.findPendingPaymentForOrder(
     order.restaurant_id,
     order.id,
-  );
+    trx,
+  ));
   if (existingPending) {
     if (String(existingPending.method) !== method) {
       throw new AppError(

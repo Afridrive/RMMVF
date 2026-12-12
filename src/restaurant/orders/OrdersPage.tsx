@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { RestaurantLayout } from '../RestaurantLayout';
+import { useAuth } from '../../app/providers/AuthProvider';
 import { apiFetch } from '../../services/api';
 import { useToast } from '../../components/Toast';
 import { TableSkeleton } from '../../components/LoadingSkeletons';
@@ -44,6 +45,8 @@ const PAGE_SIZE = 15;
 
 export function OrdersPage() {
   const { t } = useTranslation();
+  const { can, user } = useAuth();
+  const canEncash = can('pos:pay');
   const { notify } = useToast();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -660,7 +663,7 @@ export function OrdersPage() {
                     {t('orders.markServed')}
                   </button>
                 )}
-              {selected.status !== 'PAID' && selected.status !== 'CANCELLED' && (
+              {canEncash && selected.status !== 'PAID' && selected.status !== 'CANCELLED' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -683,7 +686,7 @@ export function OrdersPage() {
                 <Printer className="w-3.5 h-3.5" />
                 <span>{printing ? 'Impression...' : 'Imprimer ticket'}</span>
               </button>
-              {selected.status !== 'PAID' &&
+              {user?.role !== 'WAITER' && selected.status !== 'PAID' &&
                 selected.status !== 'CANCELLED' &&
                 selected.status !== 'SERVED' &&
                 Number(selected.paidXof || 0) <= 0 && (

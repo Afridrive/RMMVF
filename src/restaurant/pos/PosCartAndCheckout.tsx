@@ -27,6 +27,7 @@ interface PosCartAndCheckoutProps {
   discountXof: number;
   setDiscountXof: (val: number) => void;
   netTotal: number;
+  canEncash?: boolean;
   busy: boolean;
   isOnline: boolean;
   onSubmitOrder: (payImmediately: boolean) => void;
@@ -54,6 +55,7 @@ export function PosCartAndCheckout({
   discountXof,
   setDiscountXof,
   netTotal,
+  canEncash = true,
   busy,
   isOnline,
   onSubmitOrder,
@@ -244,6 +246,7 @@ export function PosCartAndCheckout({
         </div>
 
         <div className="grid grid-cols-1 gap-2 pt-1">
+          {canEncash && (
           <button
             type="button"
             disabled={busy || cart.length === 0}
@@ -259,6 +262,7 @@ export function PosCartAndCheckout({
               F2
             </kbd>
           </button>
+          )}
           <button
             type="button"
             disabled={busy || cart.length === 0}
@@ -286,6 +290,7 @@ interface PosOpenBillsSectionProps {
   focusCheckout: boolean;
   pendingPayTotalsByOrderId: Map<string, number>;
   onOpenPayModal: (ord: Order, due: number) => void;
+  canEncash?: boolean;
 }
 
 export function PosOpenBillsSection({
@@ -294,6 +299,7 @@ export function PosOpenBillsSection({
   focusCheckout,
   pendingPayTotalsByOrderId,
   onOpenPayModal,
+  canEncash = true,
 }: PosOpenBillsSectionProps) {
   const { t } = useTranslation();
   if (openOrders.length === 0) return null;
@@ -336,6 +342,7 @@ export function PosOpenBillsSection({
                   </p>
                 )}
               </div>
+              {canEncash && (
               <button
                 type="button"
                 disabled={due <= 0}
@@ -352,6 +359,7 @@ export function PosOpenBillsSection({
               >
                 {due <= 0 ? t('pos.pendingWaitBtn') : t('pos.collectBtn')}
               </button>
+              )}
             </div>
           );
         })}
