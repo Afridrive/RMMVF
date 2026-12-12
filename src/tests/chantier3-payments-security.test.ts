@@ -492,10 +492,17 @@ test('2b. Wave native checkout, timestamped raw-body signature, event id dedupli
     const app = createExpressApp();
     const { token, restaurantId, itemId, qrToken } =
       await setupRestaurantWithItemAndTable(app);
+    const webhookSecret = 'wave_webhook_signing_secret_ci';
+    const apiKey = 'wave_sn_test_key_ci';
     const settingsRes = await request(app)
       .patch('/api/restaurant/settings')
       .set('Authorization', `Bearer ${token}`)
-      .send({ paymentMode: 'LIVE', paymentProvider: 'WAVE' });
+      .send({
+        paymentMode: 'LIVE',
+        paymentProvider: 'WAVE',
+        paymentSecretKey: apiKey,
+        paymentWebhookSecret: webhookSecret,
+      });
     assert.equal(settingsRes.status, 200);
     const savedPaymentProvider = await getKnex()('restaurants').where('id', restaurantId).first('payment_provider');
     assert.equal(savedPaymentProvider?.payment_provider, 'WAVE');
@@ -509,12 +516,11 @@ test('2b. Wave native checkout, timestamped raw-body signature, event id dedupli
       });
     assert.equal(orderRes.status, 201);
     const orderId = String(orderRes.body.order.id);
-    const webhookSecret = 'wave_webhook_signing_secret_ci';
-    const apiKey = 'wave_sn_test_key_ci';
     let capturedClientReference = '';
 
     await withTempEnv(
       {
+        APP_ORIGIN: 'https://resto-max.vercel.app',
         PAYMENT_MODE: 'LIVE',
         PAYMENT_GATEWAY_PROVIDER: 'WAVE',
         PAYMENT_SECRET_KEY: apiKey,
