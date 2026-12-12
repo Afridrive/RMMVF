@@ -1,4 +1,4 @@
-import { getKnex } from '../../db.ts';
+import { withTransaction } from '../../knex.ts';
 import { verifyOrderTrackingToken } from '../../auth.ts';
 import { publicRepository } from '../../repositories/publicRepository.ts';
 import { consumeRateLimit } from '../../rateLimit.ts';
@@ -70,39 +70,40 @@ async function createReviewForTrackedOrder(
     .trim()
     .slice(0, 80);
 
-  const ordRow = (await getKnex()('orders')
-    .select('restaurant_id')
-    .where('id', String(order.id))
-    .first()) as { restaurant_id: string } | undefined;
-  if (!ordRow) {
-    throw new AppError(404, 'Commande introuvable.');
-  }
+  const result = await withTransaction(async (trx) => {
+    const ordRow = (await trx('orders')
+      .select('restaurant_id')
+      .where('id', String(order.id))
+      .first()) as { restaurant_id: string } | undefined;
+    if (!ordRow) throw new AppError(404, 'Commande introuvable.');
 
-  const orderType = String(order.order_type || 'QR_TABLE');
-  const channel =
-    orderType === 'CLICK_COLLECT' || orderType === 'DELIVERY'
-      ? 'STOREFRONT_ORDER'
-      : 'QR_ORDER';
+    const orderType = String(order.order_type || 'QR_TABLE');
+    const channel =
+      orderType === 'CLICK_COLLECT' || orderType === 'DELIVERY'
+        ? 'STOREFRONT_ORDER'
+        : 'QR_ORDER';
 
-  const created = await publicRepository.insertCustomerReview({
-    restaurantId: ordRow.restaurant_id,
-    orderId: String(order.id),
-    orderNumber: String(order.order_number),
-    tableLabel: String(order.table_label || orderType || ''),
-    customerName,
-    rating: parsed.rating,
-    serviceRating: parsed.serviceRating,
-    foodRating: parsed.foodRating,
-    speedRating: parsed.speedRating,
-    waiterName: parsed.waiterName,
-    channel,
-    comment: parsed.comment,
+    const created = await publicRepository.insertCustomerReview({
+      restaurantId: ordRow.restaurant_id,
+      orderId: String(order.id),
+      orderNumber: String(order.order_number),
+      tableLabel: String(order.table_label || orderType || ''),
+      customerName,
+      rating: parsed.rating,
+      serviceRating: parsed.serviceRating,
+      foodRating: parsed.foodRating,
+      speedRating: parsed.speedRating,
+      waiterName: parsed.waiterName,
+      channel,
+      comment: parsed.comment,
+    }, trx);
+    return { restaurantId: ordRow.restaurant_id, review: created };
   });
 
-  broadcastRestaurantEvent(ordRow.restaurant_id, 'review:created', {
-    review: created,
+  broadcastRestaurantEvent(result.restaurantId, 'review:created', {
+    review: result.review,
   });
-  return { review: created };
+  return { review: result.review };
 }
 
 export async function submitQrReview(
@@ -110,7 +111,7 @@ export async function submitQrReview(
   orderId: string,
   body: Record<string, unknown>,
 ) {
-  const tracked = await publicRepository.findTrackedQrOrder(token, orderId);
+  const tracked = await withTransaction((trx) => publicRepository.findTrackedQrOrder(token, orderId, trx));
   if (!tracked) {
     throw new AppError(404, 'Commande introuvable pour cette table.');
   }
@@ -122,7 +123,7 @@ export async function submitStorefrontReview(
   orderId: string,
   body: Record<string, unknown>,
 ) {
-  const tracked = await publicRepository.findTrackedStorefrontOrder(slug, orderId);
+  const tracked = await withTransaction((trx) => publicRepository.findTrackedStorefrontOrder(slug, orderId, trx));
   if (!tracked) {
     throw new AppError(404, 'Commande introuvable.');
   }
