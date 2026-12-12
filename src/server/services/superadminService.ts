@@ -205,9 +205,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
 
     const cleanEmail = ownerEmail.trim().toLowerCase();
     const existing = await superadminRepository.findUserByEmail(cleanEmail);
-    if (existing) {
-      throw new AppError(409, 'Email propriétaire déjà utilisé.');
-    }
+    if (existing) throw new AppError(409, 'Email propriétaire déjà utilisé.');
 
     const plan = await superadminRepository.findPlanByCodeOrDefault(
       String(planCode || 'PROFESSIONNEL').toUpperCase(),
@@ -215,13 +213,10 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
     const now = new Date().toISOString();
     const rid = generateId('rest');
     const uid = generateId('usr');
-    const slugBase = name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    const slug = `${slugBase || 'restaurant'}-${Math.floor(100 + Math.random() * 900)}`;
-    const tempPassword = crypto.randomBytes(9).toString('base64url');
-    const resetCode = generateSecureTokenCode();
+    const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const slug = `${slugBase || 'restaurant'}-${crypto.randomInt(100, 1000)}`;
+    const activationCode = generateSecureTokenCode();
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
 
     try {
       await withTransaction(async (trx) => {
@@ -235,7 +230,6 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
             phone: String(phone || '').trim(),
             city: String(city || 'Abidjan').trim() || 'Abidjan',
             ownerName: ownerName.trim(),
-            passwordHash: bcrypt.hashSync(tempPassword, 10),
             planId: plan.id,
             now,
             periodEnd: new Date(Date.now() + 30 * 86_400_000).toISOString(),
@@ -247,9 +241,9 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
           {
             userId: uid,
             email: cleanEmail,
-            tokenHash: hashAuthToken(resetCode),
-            tokenType: 'PASSWORD_RESET',
-            expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
+            tokenHash: hashAuthToken(activationCode),
+            tokenType: 'OWNER_ACTIVATION',
+            expiresAt,
           },
           trx,
         );
@@ -259,10 +253,10 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
           actorEmail: auth.email,
           actorRole: 'SUPER_ADMIN',
           restaurantId: rid,
-          action: 'RESTAURANT_CREATED_BY_ADMIN',
-          targetType: 'RESTAURANT',
-          targetId: rid,
-          details: `${name.trim()} (${plan.code})`,
+          action: 'OWNER_ACTIVATION_INVITATION_CREATED',
+          targetType: 'USER',
+          targetId: uid,
+          details: `Invitation propriétaire créée pour ${cleanEmail}; expiration 30 minutes.`,
         });
       });
     } catch (err) {
@@ -275,35 +269,30 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
     const emailPayload = {
       to: cleanEmail,
       fullName: ownerName.trim(),
-      type: 'PASSWORD_RESET' as const,
-      actionUrl: `${cleanBase}/reinitialiser-mot-de-passe?token=${encodeURIComponent(resetCode)}`,
-      tokenCode: resetCode,
+      type: 'OWNER_ACTIVATION' as const,
+      actionUrl: `${cleanBase}/activation-proprietaire?token=${encodeURIComponent(activationCode)}`,
+      tokenCode: activationCode,
+      restaurantName: name.trim(),
       smtpConfig,
     };
     const emailResult = await sendAuthTransactionalEmail(emailPayload);
-    if (emailResult.status === 'FAILED') {
+    if (emailResult.status === 'FAILED' || emailResult.status === 'QUEUED_NO_SMTP') {
       await enqueueFailedEmail({
         restaurantId: rid,
         jobType: 'AUTH_TRANSACTIONAL',
         recipientEmail: cleanEmail,
-        subject: '[Resto’MAX] Réinitialisation de votre mot de passe',
+        subject: '[Resto’MAX] Activez votre compte propriétaire',
         payload: emailPayload,
-        errorMessage: emailResult.errorMessage,
+        errorMessage: emailResult.errorMessage || 'SMTP indisponible; invitation mise en attente.',
       });
     }
 
     broadcastSuperAdminEvent('restaurant:created', { restaurantId: rid });
-
     return {
       id: rid,
-      planCode: plan.code,
-      tempPassword,
+      ownerActivation: 'PENDING',
+      invitationExpiresAt: expiresAt,
       emailStatus: emailResult.status,
-      ...(process.env.NODE_ENV !== 'production' &&
-      !isEnvSmtpConfigured() &&
-      !isSmtpAvailable(smtpConfig)
-        ? { previewResetToken: resetCode }
-        : {}),
     };
   }
 
