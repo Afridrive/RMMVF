@@ -442,7 +442,6 @@ export class SuperadminRepository extends BaseRepository {
       phone: string;
       city: string;
       ownerName: string;
-      passwordHash: string;
       planId: string;
       now: string;
       periodEnd: string;
@@ -482,15 +481,16 @@ export class SuperadminRepository extends BaseRepository {
       id: params.uid,
       tenant_id: params.rid,
       email: params.cleanEmail,
-      password_hash: params.passwordHash,
+      password_hash: '!',
       full_name: params.ownerName,
       phone: params.phone,
       role: 'OWNER',
       global_role: 'USER',
       permissions_json: '[]',
       status: 'ACTIVE',
-      email_verified: 1,
-      email_verified_at: params.now,
+      activation_pending: 1,
+      email_verified: 0,
+      email_verified_at: null,
       created_at: params.now,
     });
 
@@ -500,7 +500,7 @@ export class SuperadminRepository extends BaseRepository {
       user_id: params.uid,
       role: 'OWNER',
       custom_permissions_json: '[]',
-      status: 'ACTIVE',
+      status: 'PENDING',
       created_at: params.now,
     });
 
