@@ -171,6 +171,7 @@ export interface Restaurant {
   trialEndsAt?: string | null;
   ownerName?: string;
   ownerEmail?: string;
+  ownerActivationStatus?: 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
   ordersCount?: number;
   staffCount?: number;
   tablesCount?: number;
