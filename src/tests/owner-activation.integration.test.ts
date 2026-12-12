@@ -105,7 +105,7 @@ test(
             expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
             used_at: null, created_at: timestamp,
           });
-        }, runtimeDb));
+        }, adminDb));
         return { restaurantId, userId, memberId, email, rawToken };
       };
 
@@ -131,7 +131,7 @@ test(
           token_version: 1, activation_pending: 0, email_verified: 1,
           email_verified_at: timestamp, created_at: timestamp,
         });
-      }, runtimeDb));
+      }, adminDb));
 
       const adminLogin = await request('/api/auth/login', {
         method: 'POST', body: { email: superadminEmail, password: superadminPassword },
@@ -156,7 +156,7 @@ test(
         });
         assert.equal(response.status, 201);
         createdRestaurantId = String(response.data.id);
-        const owner = await runWithBypassRls(() => runtimeDb('users').where({ email: createdOwnerEmail }).first(
+        const owner = await runWithBypassRls(() => adminDb('users').where({ email: createdOwnerEmail }).first(
           'id', 'status', 'activation_pending', 'email_verified', 'password_hash',
         ));
         assert.ok(owner);
@@ -164,7 +164,7 @@ test(
         assert.equal(Number(owner.activation_pending), 1);
         assert.equal(Number(owner.email_verified), 0);
         assert.equal(owner.password_hash, '!');
-        const membership = await runWithBypassRls(() => runtimeDb('restaurant_members')
+        const membership = await runWithBypassRls(() => adminDb('restaurant_members')
           .where({ user_id: owner.id, restaurant_id: createdRestaurantId }).first('status'));
         assert.equal(membership.status, 'PENDING');
       });
@@ -187,9 +187,9 @@ test(
       });
 
       await t.test('3. Only a SHA-256 token hash is persisted', async () => {
-        const tokenRow = await runWithBypassRls(() => runtimeDb('auth_tokens')
+        const tokenRow = await runWithBypassRls(() => adminDb('auth_tokens')
           .where({ token_type: 'OWNER_ACTIVATION' })
-          .whereIn('user_id', runtimeDb('users').select('id').where({ email: createdOwnerEmail }))
+          .whereIn('user_id', adminDb('users').select('id').where({ email: createdOwnerEmail }))
           .first('token_hash', 'token_type'));
         assert.ok(tokenRow);
         assert.equal(tokenRow.token_type, 'OWNER_ACTIVATION');
@@ -198,7 +198,7 @@ test(
       });
 
       await t.test('4. The owner invitation expires after 30 minutes', async () => {
-        const row = await runWithBypassRls(() => runtimeDb('auth_tokens')
+        const row = await runWithBypassRls(() => adminDb('auth_tokens')
           .where({ token_hash: createdRawTokenHash }).first('created_at', 'expires_at'));
         const duration = new Date(row.expires_at).getTime() - new Date(row.created_at).getTime();
         assert.ok(duration >= 29 * 60_000 && duration <= 31 * 60_000, `Unexpected expiry duration: ${duration}`);
@@ -213,14 +213,14 @@ test(
         assert.equal(response.status, 200);
         assert.equal(response.data.activated, true);
         assert.equal(response.data.loginRequired, true);
-        const owner = await runWithBypassRls(() => runtimeDb('users').where({ id: valid.userId }).first(
+        const owner = await runWithBypassRls(() => adminDb('users').where({ id: valid.userId }).first(
           'activation_pending', 'email_verified', 'activated_at', 'password_hash', 'status',
         ));
         assert.equal(Number(owner.activation_pending), 0);
         assert.equal(Number(owner.email_verified), 1);
         assert.ok(owner.activated_at);
         assert.notEqual(owner.password_hash, '!');
-        const member = await runWithBypassRls(() => runtimeDb('restaurant_members').where({ user_id: valid.userId }).first('status'));
+        const member = await runWithBypassRls(() => adminDb('restaurant_members').where({ user_id: valid.userId }).first('status'));
         assert.equal(member.status, 'ACTIVE');
       });
 
@@ -229,14 +229,14 @@ test(
         assert.equal(invalid.status, 200);
         assert.equal(invalid.data.valid, false);
         const expired = await fixture();
-        await runWithBypassRls(() => runtimeDb('auth_tokens')
+        await runWithBypassRls(() => adminDb('auth_tokens')
           .where({ token_hash: hashAuthToken(expired.rawToken) })
           .update({ expires_at: new Date(Date.now() - 60_000).toISOString() }));
         const expiredResult = await request(`/api/auth/owner-activation/validate?token=${encodeURIComponent(expired.rawToken)}`);
         assert.equal(expiredResult.data.valid, false);
         assert.equal(expiredResult.data.reason, 'EXPIRED');
         const consumed = await fixture();
-        await runWithBypassRls(() => runtimeDb('auth_tokens')
+        await runWithBypassRls(() => adminDb('auth_tokens')
           .where({ token_hash: hashAuthToken(consumed.rawToken) })
           .update({ used_at: now() }));
         const consumedResult = await request(`/api/auth/owner-activation/validate?token=${encodeURIComponent(consumed.rawToken)}`);
@@ -279,7 +279,7 @@ test(
       await t.test('9. Successful activation invalidates all sibling invitations', async () => {
         const sibling = await fixture();
         const siblingRaw = generateSecureTokenCode();
-        await runWithBypassRls(() => runtimeDb('auth_tokens').insert({
+        await runWithBypassRls(() => adminDb('auth_tokens').insert({
           id: id('atok'), user_id: sibling.userId, email: sibling.email,
           token_hash: hashAuthToken(siblingRaw), token_type: 'OWNER_ACTIVATION',
           expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
@@ -290,7 +290,7 @@ test(
           body: { token: sibling.rawToken, newPassword: 'Sibling-Owner-2026!', confirmPassword: 'Sibling-Owner-2026!' },
         });
         assert.equal(response.status, 200);
-        const tokens = await runWithBypassRls(() => runtimeDb('auth_tokens')
+        const tokens = await runWithBypassRls(() => adminDb('auth_tokens')
           .where({ user_id: sibling.userId, token_type: 'OWNER_ACTIVATION' }).select('used_at'));
         assert.equal(tokens.length, 2);
         assert.ok(tokens.every((row) => row.used_at));
