@@ -236,7 +236,7 @@ test('1c. Online payment is attributed to the cash session and revenue day when 
 
   const confirmedAt = new Date().toISOString();
   await db('payments')
-    .where({ id: paymentId, restaurant_id: restaurant.id })
+    .where({ id: paymentId, restaurant_id: restaurantId })
     .update({ status: 'PAID', confirmed_at: confirmedAt, updated_at: confirmedAt });
 
   const state = await req('/api/restaurant/pos/register', { token });
