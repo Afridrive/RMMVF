@@ -143,7 +143,7 @@ export async function handleUniversalPaymentWebhook(
     pickString(dataObj, 'currency') ||
     pickString(invoiceObj, 'currency') ||
     pickString(metaObj, 'currency') ||
-    'XOF'
+    ''
   ).toUpperCase();
 
   const providerEventId = pickString(body, 'id', 'event_id', 'eventId');
@@ -186,7 +186,7 @@ export async function handleUniversalPaymentWebhook(
     }
   }
 
-  if (reportedCurrency && reportedCurrency !== 'XOF') {
+  if (reportedCurrency !== 'XOF') {
     await publicRepository.recordWebhookEvent({
       id: generateId('whev'),
       provider: providerName,

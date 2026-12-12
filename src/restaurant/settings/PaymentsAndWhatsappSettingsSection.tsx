@@ -72,6 +72,7 @@ export function PaymentsAndWhatsappSettingsSection({
         <div>
           <input
             type="url"
+            disabled={resto.paymentProvider === 'WAVE'}
             placeholder={t('settings.paymentGatewayUrlPlaceholder')}
             value={resto.paymentGatewayUrl || ''}
             onChange={(e) =>
@@ -93,6 +94,7 @@ export function PaymentsAndWhatsappSettingsSection({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
             type="text"
+            disabled={resto.paymentProvider === 'WAVE'}
             placeholder={t('settings.paymentPublicPlaceholder')}
             value={paymentKeys.paymentPublicKey}
             onChange={(e) =>

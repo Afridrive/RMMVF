@@ -405,6 +405,19 @@ test('2. LIVE QR/Storefront payment stays PENDING until valid universal webhook 
           .send(badCurrencyPayload);
         assert.equal(badCurrencyRes.status, 400);
 
+        // A missing currency is not silently assumed to be XOF.
+        const missingCurrencyPayload = {
+          status: 'completed',
+          payment_token: 'pay_live_tok_999',
+          amount_xof: 10000,
+          metadata: { payment_id: paymentId, restaurant_id: restaurantId, order_id: orderId },
+        };
+        const missingCurrencyRes = await request(app)
+          .post('/api/public/webhooks/payments')
+          .set('x-payment-signature', signUniversalWebhookPayload(missingCurrencyPayload, webhookSecret))
+          .send(missingCurrencyPayload);
+        assert.equal(missingCurrencyRes.status, 400);
+
         // Underpayment webhook rejected with 400
         const underpayPayload = {
           status: 'completed',
