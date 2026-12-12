@@ -75,6 +75,13 @@ export function FinanceReportsPage() {
   const refundIdempotencyKeys = useRef(new Map<string, string>());
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [b2bDocs, setB2bDocs] = useState<B2bInvoice[]>([]);
+  const [restaurantBrand, setRestaurantBrand] = useState<{
+    name: string;
+    logoUrl?: string;
+    slogan?: string;
+    phone?: string;
+    city?: string;
+  } | null>(null);
   const [registerState, setRegisterState] = useState<{
     activeSession: CashRegisterSession | null;
     zReports: CashRegisterSession[];
@@ -163,11 +170,15 @@ export function FinanceReportsPage() {
         activeSession: CashRegisterSession | null;
         zReports: CashRegisterSession[];
       }>('/api/restaurant/pos/register'),
+      apiFetch<{
+        restaurant: { name: string; logoUrl?: string; slogan?: string; phone?: string; city?: string };
+      }>('/api/restaurant/brand').catch(() => null),
     ])
-      .then(([f, p, b2b, reg]) => {
+      .then(([f, p, b2b, reg, brand]) => {
         setData(f);
         setPayments(p.payments);
         setB2bDocs(b2b.documents);
+        setRestaurantBrand(brand?.restaurant || null);
         setRegisterState({
           activeSession: reg.activeSession,
           zReports: reg.zReports || [],
@@ -649,6 +660,7 @@ export function FinanceReportsPage() {
 
             {activeTab === 'b2b' && (
               <FinanceB2bTab
+                restaurantBrand={restaurantBrand}
                 b2bDocs={b2bDocs}
                 showB2bForm={showB2bForm}
                 onCloseB2bForm={() => setShowB2bForm(false)}
