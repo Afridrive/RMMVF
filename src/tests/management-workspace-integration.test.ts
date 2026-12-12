@@ -175,6 +175,90 @@ test('1b. Cash register enforces one open session and closes a consistent Z repo
   );
 });
 
+
+test('1c. Online payment is attributed to the cash session and revenue day when it is confirmed', async () => {
+  const token = await loginAs('proprietaire@lesillage.ci');
+  const menuRes = await req('/api/restaurant/menu', { token });
+  assert.equal(menuRes.status, 200);
+  const items = menuRes.data.items as Array<{ id: string; priceXof: number; available: boolean }>;
+  const dish = items.find((item) => item.available && item.priceXof >= 1000) || items[0];
+  assert.ok(dish);
+
+  const orderRes = await req('/api/restaurant/orders', {
+    method: 'POST',
+    token,
+    body: {
+      orderType: 'TAKEAWAY',
+      customerName: 'Client paiement différé caisse',
+      items: [{ menuItemId: dish.id, quantity: 1 }],
+    },
+  });
+  assert.equal(orderRes.status, 201);
+  const order = orderRes.data.order as { id: string; totalXof: number };
+  const amountXof = Math.max(1, Math.floor(Number(order.totalXof) / 2));
+  const db = getKnex();
+  const restaurant = await db('restaurants')
+    .where({ slug: 'le-sillage-lagune' })
+    .first('id') as { id: string } | undefined;
+  assert.ok(restaurant?.id);
+
+  const paymentId = 'pay_register_delayed_confirmation_001';
+  const checkoutCreatedAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  await db('payments').insert({
+    id: paymentId,
+    restaurant_id: restaurant.id,
+    order_id: order.id,
+    amount_xof: amountXof,
+    method: 'WAVE',
+    status: 'PENDING',
+    mode: 'LIVE',
+    reference: 'WAVE-DELAYED-REGISTER-TEST',
+    idempotency_key: null,
+    created_by_user_id: null,
+    created_at: checkoutCreatedAt,
+    currency: 'XOF',
+    provider: 'WAVE',
+    provider_token: 'cos_delayed_register_test',
+    checkout_url: 'https://pay.wave.com/c/cos_delayed_register_test',
+    refunded_amount_xof: 0,
+    refund_reason: '',
+    confirmed_at: null,
+    updated_at: checkoutCreatedAt,
+  });
+
+  const opened = await req('/api/restaurant/pos/register/open', {
+    method: 'POST',
+    token,
+    body: { openingFloatXof: 0 },
+  });
+  assert.equal(opened.status, 201, JSON.stringify(opened.data));
+
+  const confirmedAt = new Date().toISOString();
+  await db('payments')
+    .where({ id: paymentId, restaurant_id: restaurant.id })
+    .update({ status: 'PAID', confirmed_at: confirmedAt, updated_at: confirmedAt });
+
+  const state = await req('/api/restaurant/pos/register', { token });
+  assert.equal(state.status, 200);
+  assert.equal(state.data.liveTotals.expectedMobileXof, amountXof);
+  assert.equal(state.data.dailySummary.mobileXof, amountXof);
+  const calendar = state.data.calendar as {
+    dayPayments: Array<{ id: string; amountXof: number; createdAt: string }>;
+  };
+  const dayPayment = calendar.dayPayments.find((payment) => payment.id === paymentId);
+  assert.ok(dayPayment);
+  assert.equal(dayPayment.amountXof, amountXof);
+  assert.equal(dayPayment.createdAt, confirmedAt);
+
+  const closed = await req('/api/restaurant/pos/register/close', {
+    method: 'POST',
+    token,
+    body: { countedMobileXof: amountXof },
+  });
+  assert.equal(closed.status, 200, JSON.stringify(closed.data));
+  assert.equal((closed.data.report as { expectedMobileXof: number }).expectedMobileXof, amountXof);
+});
+
 test('2. POS order -> split payment (CASH + WAVE) -> auto Treasury IN & SYSCOHADA -> refund -> Treasury OUT', async () => {
   const token = await loginAs('proprietaire@lesillage.ci');
 
