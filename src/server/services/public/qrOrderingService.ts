@@ -1229,7 +1229,7 @@ export async function callWaiterOrBill(
     'Trop d’appels envoyés en peu de temps. Veuillez patienter un instant.',
   );
 
-  const qrRow = await publicRepository.findQrContextByToken(token);
+  const qrRow = await withTransaction((trx) => publicRepository.findQrContextByToken(token, trx));
   if (!qrRow) {
     throw new AppError(404, 'QR code introuvable ou invalide.');
   }
