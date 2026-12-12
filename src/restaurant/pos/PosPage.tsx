@@ -43,6 +43,7 @@ import type {
   PaymentMethod,
   RegisterDailySummary,
   RegisterGlobalSummary,
+  Restaurant,
 } from '../../types';
 
 export function PosPage() {
@@ -56,6 +57,8 @@ export function PosPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [combos, setCombos] = useState<MenuCombo[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
+  const [restaurantProfile, setRestaurantProfile] = useState<Pick<Restaurant, 'name' | 'logoUrl' | 'slogan' | 'phone' | 'city'> | null>(null);
+  const [receiptPaperWidth, setReceiptPaperWidth] = useState<'58mm' | '80mm'>('80mm');
   const [openOrders, setOpenOrders] = useState<Order[]>([]);
   const [customersList, setCustomersList] = useState<CustomerProfile[]>([]);
   const [registerOpen, setRegisterOpen] = useState<boolean | null>(null);
@@ -124,7 +127,7 @@ export function PosPage() {
   }, [restaurantId]);
 
   const fetchOnlineData = useCallback(async () => {
-    const [m, tRes, o, cRes, regRes, custRes] = await Promise.all([
+    const [m, tRes, o, cRes, regRes, custRes, settingsRes] = await Promise.all([
       apiFetch<{ categories: MenuCategory[]; items: MenuItem[]; combos?: MenuCombo[] }>(
         '/api/restaurant/menu',
       ),
@@ -143,6 +146,10 @@ export function PosPage() {
             () => ({ customers: [] as CustomerProfile[] }),
           )
         : Promise.resolve({ customers: [] as CustomerProfile[] }),
+      apiFetch<{
+        restaurant: Pick<Restaurant, 'name' | 'logoUrl' | 'slogan' | 'phone' | 'city'>;
+        paperWidth: '58mm' | '80mm';
+      }>('/api/restaurant/brand').catch(() => null),
     ]);
 
     const availableItems = m.items.filter((i) => i.available);
@@ -155,6 +162,8 @@ export function PosPage() {
     setItems(availableItems);
     setCombos((cRes.combos || m.combos || []).filter((c) => c.active));
     setTables(tRes.tables);
+    setRestaurantProfile(settingsRes?.restaurant || null);
+    setReceiptPaperWidth(settingsRes?.paperWidth || '80mm');
     setOpenOrders(activeOrders);
     setCustomersList(custRes.customers || []);
     if (regRes) {
@@ -1267,6 +1276,8 @@ export function PosPage() {
         busy={busy}
         onPayOrder={() => void handlePayOrder()}
         receipt={receipt}
+        restaurant={restaurantProfile}
+        receiptPaperWidth={receiptPaperWidth}
         onCloseReceipt={() => {
           setReceipt(null);
           setWaLink(null);

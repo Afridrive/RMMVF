@@ -64,8 +64,71 @@
   font-variant-numeric: tabular-nums;
 }
 
+
+@media screen {
+  .qr-print-document { display: none !important; }
+}
+
+@page qr-tent { size: A6 portrait; margin: 0; }
+@page pos-receipt { size: 80mm auto; margin: 0; }
+
 @media print {
-  .no-print {
-    display: none !important;
+  html, body, #root {
+    width: auto !important; margin: 0 !important; padding: 0 !important;
+    background: #fff !important; print-color-adjust: exact; -webkit-print-color-adjust: exact;
   }
+  body * { visibility: hidden !important; }
+  .qr-print-document, .qr-print-document * { visibility: visible !important; }
+  .pos-receipt-print-area, .pos-receipt-print-area * { visibility: visible !important; }
+  .pos-receipt-print-area {
+    page: pos-receipt;
+    display: block !important;
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    color: #111 !important;
+    background: #fff !important;
+    font-family: Arial, sans-serif !important;
+  }
+  .pos-receipt-print-area * { color: #111 !important; }
+  .pos-receipt-logo { display: block !important; max-width: 28mm !important; max-height: 18mm !important; }
+  .qr-print-document { display: block !important; position: absolute; inset: 0 auto auto 0; width: 105mm; }
+  .no-print { display: none !important; }
+  .qr-tent-page {
+    page: qr-tent;
+    width: 105mm; height: 148mm; box-sizing: border-box; page-break-after: always;
+    break-after: page; overflow: hidden; background: #fff;
+  }
+  .qr-tent-page:last-child { page-break-after: auto; break-after: auto; }
+  .qr-tent-transfer {
+    width: 105mm; height: 148mm; display: flex; flex-direction: column;
+    transform: scaleX(-1); transform-origin: center; color: #182333; font-family: Arial, sans-serif;
+  }
+  .qr-tent-face {
+    height: 73.5mm; box-sizing: border-box; padding: 2mm 7mm 2mm;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    text-align: center; overflow: hidden;
+  }
+  .qr-tent-face-back { transform: rotate(180deg); }
+  .qr-tent-brand { width: 100%; display: flex; align-items: center; justify-content: center; gap: 3mm; min-height: 10mm; }
+  .qr-tent-logo { width: 10mm; height: 10mm; object-fit: contain; }
+  .qr-tent-monogram {
+    width: 13mm; height: 13mm; border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; background: #182333; color: #fff; font-size: 15pt; font-weight: 800;
+  }
+  .qr-tent-brand-copy { display: flex; flex-direction: column; text-align: left; max-width: 68mm; }
+  .qr-tent-brand-copy strong { font-size: 15pt; line-height: 1.1; }
+  .qr-tent-brand-copy span { margin-top: 1mm; font-size: 7.5pt; font-style: italic; }
+  .qr-tent-table-label { padding: 1mm 4mm; border-radius: 20mm; background: #fff0e6; color: #a7460b; font-size: 8pt; font-weight: 700; }
+  .qr-tent-main { display: flex; flex-direction: column; align-items: center; gap: 1mm; }
+  .qr-tent-main img { width: 22mm !important; height: 22mm !important; object-fit: contain; }
+  .qr-tent-main strong { font-size: 11pt; letter-spacing: .4pt; }
+  .qr-tent-main span { font-size: 7.5pt; }
+  .qr-tent-contact { width: 100%; display: flex; flex-direction: column; gap: .6mm; font-size: 7pt; line-height: 1.15; }
+  .qr-tent-contact strong { font-size: 8pt; }
+  .qr-tent-fold-line { height: 1mm; border-top: .25mm dashed #94a3b8; position: relative; }
+  .qr-tent-fold-line span { position: absolute; right: 2mm; top: -2.5mm; padding: 0 1mm; background: #fff; color: #64748b; font-size: 5pt; }
 }

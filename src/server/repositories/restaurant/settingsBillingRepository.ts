@@ -17,6 +17,8 @@ export class SettingsBillingRepository extends BaseRepository {
         'id',
         'name',
         'slug',
+        'logo_url as logoUrl',
+        'slogan',
         'email',
         'phone',
         'address',
@@ -539,6 +541,8 @@ export class SettingsBillingRepository extends BaseRepository {
     rid: string,
     params: {
       name: string | null;
+      logoUrl?: string | null;
+      slogan?: string;
       phone: string | null;
       address: string | null;
       city: string | null;
@@ -576,6 +580,8 @@ export class SettingsBillingRepository extends BaseRepository {
     const conn = this.kx(trx);
     const patch: Record<string, unknown> = {};
     if (params.name !== null) patch.name = params.name;
+    if (params.logoUrl !== undefined) patch.logo_url = params.logoUrl;
+    if (params.slogan !== undefined) patch.slogan = params.slogan;
     if (params.phone !== null) patch.phone = params.phone;
     if (params.address !== null) patch.address = params.address;
     if (params.city !== null) patch.city = params.city;

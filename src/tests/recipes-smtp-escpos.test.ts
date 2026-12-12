@@ -8,6 +8,7 @@ import { buildPostgresKnexConfig } from '../server/db/knexfile.ts';
 import {
   buildEscPosKitchenPayload,
   buildEscPosReceiptPayload,
+  insertEscPosRasterLogo,
 } from '../shared/escpos.ts';
 import {
   INSTANCE_ID,
@@ -237,6 +238,16 @@ test('3. ESC/POS thermal receipt & kitchen ticket formatting + /api/restaurant/p
   });
   const cashierToken = loginCashier.data.token as string;
 
+  const brandRes = await req('/api/restaurant/brand', { token: cashierToken });
+  assert.equal(brandRes.status, 200);
+  assert.equal(typeof brandRes.data.restaurant.name, 'string');
+  assert.ok(['58mm', '80mm'].includes(brandRes.data.paperWidth));
+
+  const logoRaster = {
+    widthBytes: 2,
+    height: 2,
+    dataBase64: Buffer.from([0xff, 0x00, 0x81, 0x7e]).toString('base64'),
+  };
   const printRes = await req('/api/restaurant/print/escpos', {
     method: 'POST',
     token: cashierToken,
@@ -246,11 +257,15 @@ test('3. ESC/POS thermal receipt & kitchen ticket formatting + /api/restaurant/p
       totalXof: 12500,
       paidAmountXof: 12500,
       paymentMethod: 'Wave',
+      logoRaster,
       items: [{ name: 'Capitaine grillé', quantity: 1, lineTotalXof: 12500 }],
     },
   });
   assert.equal(printRes.status, 200);
   assert.equal(printRes.data.mode, 'BROWSER');
+  const printedBytes = Buffer.from(printRes.data.base64Bytes as string, 'base64');
+  assert.ok(printedBytes.includes(Buffer.from([0x1d, 0x76, 0x30, 0x00, 2, 0, 2, 0])));
+  assert.ok(printedBytes.includes(Buffer.from([0xff, 0x00, 0x81, 0x7e])));
   assert.ok(typeof printRes.data.previewText === 'string');
   assert.ok(printRes.data.previewText.includes('CMD-8888'));
 });
@@ -564,4 +579,38 @@ test('5. Automatic critical stock SMTP email alerts trigger across stock movemen
     else process.env.SMTP_SECURE = prevSecure;
     await smtp.close();
   }
+});
+
+test('ESC/POS receipt can include a bounded monochrome raster logo after initialization', () => {
+  const receipt = buildEscPosReceiptPayload({
+    restaurantName: 'Chez Awa',
+    orderNumber: 'CMD-001',
+    totalXof: 2500,
+    items: [{ name: 'Attiéké poisson', quantity: 1, lineTotalXof: 2500 }],
+  });
+  const withLogo = insertEscPosRasterLogo(receipt.bytes, {
+    widthBytes: 2,
+    height: 2,
+    data: new Uint8Array([0xff, 0x00, 0x81, 0x7e]),
+  });
+  assert.deepEqual(Array.from(withLogo.slice(0, 5)), [0x1b, 0x40, 0x1b, 0x61, 0x01]);
+  assert.deepEqual(Array.from(withLogo.slice(5, 13)), [0x1d, 0x76, 0x30, 0x00, 2, 0, 2, 0]);
+  assert.deepEqual(Array.from(withLogo.slice(13, 17)), [0xff, 0x00, 0x81, 0x7e]);
+  assert.equal(withLogo[17], 0x0a);
+  assert.equal(withLogo.length, receipt.bytes.length + 13);
+});
+
+test('ESC/POS raster logo rejects invalid dimensions and payload length', () => {
+  const receipt = buildEscPosReceiptPayload({
+    restaurantName: 'Chez Awa',
+    orderNumber: 'CMD-002',
+    totalXof: 1000,
+    items: [{ name: 'Bissap', quantity: 1, lineTotalXof: 1000 }],
+  });
+  assert.throws(() => insertEscPosRasterLogo(receipt.bytes, {
+    widthBytes: 73, height: 1, data: new Uint8Array(73),
+  }));
+  assert.throws(() => insertEscPosRasterLogo(receipt.bytes, {
+    widthBytes: 2, height: 2, data: new Uint8Array(3),
+  }));
 });

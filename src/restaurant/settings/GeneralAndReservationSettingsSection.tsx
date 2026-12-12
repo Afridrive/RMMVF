@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CalendarCheck } from 'lucide-react';
+import { CalendarCheck, ImagePlus, Trash2 } from 'lucide-react';
+import { useToast } from '../../components/Toast';
+import { optimizeImageFileToDataUrl } from '../menu/imageUpload';
 import type { Restaurant } from '../../types';
 
 interface GeneralProfileSectionProps {
@@ -12,12 +15,77 @@ export function GeneralProfileSection({
   onChangeResto,
 }: GeneralProfileSectionProps) {
   const { t } = useTranslation();
+  const { notify } = useToast();
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  const handleLogoChange = async (file?: File) => {
+    if (!file) return;
+    setUploadingLogo(true);
+    try {
+      const logoUrl = await optimizeImageFileToDataUrl(file, 500, 500, 0.82);
+      if (logoUrl.length > 580_000) {
+        throw new Error('Le logo reste trop volumineux après compression. Choisissez une image plus légère.');
+      }
+      onChangeResto({ ...resto, logoUrl });
+      notify('Logo ajouté. Enregistrez les paramètres pour le réutiliser sur vos supports.', 'success');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Impossible de charger le logo.', 'error');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   return (
     <>
       <h2 className="text-base font-bold text-[var(--rm-ink)]">
         {t('settings.profileSectionTitle')}
       </h2>
+
+      <div className="rounded-xl border border-[var(--rm-border)] bg-[var(--rm-surface-muted)] p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <ImagePlus className="w-4 h-4 text-[#FF8738]" />
+          <div>
+            <h3 className="text-sm font-bold text-[var(--rm-ink)]">Identité visuelle</h3>
+            <p className="text-xs text-[var(--rm-ink-muted)]">Un seul logo pour vos reçus, menus, QR codes et supports de communication.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="w-24 h-24 rounded-xl border border-[var(--rm-border)] bg-white flex items-center justify-center overflow-hidden">
+            {resto.logoUrl ? <img src={resto.logoUrl} alt="Logo du restaurant" className="max-w-full max-h-full object-contain" /> : <span className="text-xs text-slate-400">Aucun logo</span>}
+          </div>
+          <div className="flex-1 min-w-[190px] space-y-2">
+            <label className="block text-xs font-semibold text-[var(--rm-ink)]">Logo du restaurant (PNG, JPG ou WebP)</label>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={uploadingLogo}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                void handleLogoChange(file);
+              }}
+              className="block w-full text-xs text-[var(--rm-ink-muted)] file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-[#182333] file:text-white file:text-xs file:font-semibold"
+            />
+            <p className="text-[11px] text-[var(--rm-ink-muted)]">{uploadingLogo ? 'Optimisation du logo…' : '8 Mo maximum avant compression · 580 Ko après compression.'}</p>
+            {resto.logoUrl && (
+              <button type="button" onClick={() => onChangeResto({ ...resto, logoUrl: '' })} className="inline-flex items-center gap-1 text-xs font-semibold text-[#E05252]">
+                <Trash2 className="w-3 h-3" /> Retirer le logo
+              </button>
+            )}
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-[var(--rm-ink)] mb-1">Slogan / signature</label>
+          <input
+            type="text"
+            maxLength={180}
+            value={resto.slogan || ''}
+            onChange={(event) => onChangeResto({ ...resto, slogan: event.target.value })}
+            placeholder="Ex. Le goût de l'authenticité, à chaque bouchée."
+            className="w-full px-3 py-2 rounded-lg border border-[var(--rm-border-input)] bg-[var(--rm-surface)] text-[var(--rm-ink)] text-sm"
+          />
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>

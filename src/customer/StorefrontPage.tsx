@@ -557,17 +557,23 @@ export function StorefrontPage() {
     <div className="min-h-screen bg-[var(--rm-canvas)] text-[var(--rm-ink)] pb-24 transition-colors">
       <header className="sticky top-0 z-30 bg-[#182333] dark:bg-[#0F172A] border-b border-white/10 text-white px-4 py-3.5 shadow-sm">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-base font-extrabold truncate">
-              {data.restaurant.name}
-            </h1>
-            <p className="text-xs text-slate-300 truncate flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-3">
+            {data.restaurant.logoUrl && (
+              <img src={data.restaurant.logoUrl} alt={data.restaurant.name + ' — logo'} className="h-10 w-10 shrink-0 rounded-lg bg-white object-contain p-1" />
+            )}
+            <div className="min-w-0">
+              <h1 className="text-base font-extrabold truncate">
+                {data.restaurant.name}
+              </h1>
+              {data.restaurant.slogan && <p className="text-[11px] text-orange-200 truncate">{data.restaurant.slogan}</p>}
+              <p className="text-xs text-slate-300 truncate flex items-center gap-2">
               <MapPin className="w-3 h-3 text-[#FF8738] shrink-0" />
               <span>
                 {data.restaurant.address || data.restaurant.city} ·{' '}
                 {data.restaurant.openingHours}
               </span>
-            </p>
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Link

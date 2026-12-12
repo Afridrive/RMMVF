@@ -179,6 +179,7 @@ export class RestaurantService extends BaseService<RestaurantRepository> {
   exportAccountingArchiveJson = accountingArchives.exportAccountingArchiveJson;
 
   getSettings = settingsSubscription.getSettings;
+  getBrand = settingsSubscription.getBrand;
   getSubscriptionPortal = settingsSubscription.getSubscriptionPortal;
   checkoutSubscription = settingsSubscription.checkoutSubscription;
   verifySubscriptionPayment = settingsSubscription.verifySubscriptionPayment;

@@ -52,6 +52,7 @@ interface FneOverviewResponse {
 }
 
 interface FinanceFneTabProps {
+  restaurantBrand: { name: string; logoUrl?: string; slogan?: string; phone?: string; city?: string } | null;
   canWriteFinance: boolean;
   preselectedB2bId?: string | null;
   onClearPreselectedB2b?: () => void;
@@ -59,6 +60,7 @@ interface FinanceFneTabProps {
 }
 
 export function FinanceFneTab({
+  restaurantBrand,
   canWriteFinance,
   preselectedB2bId,
   onClearPreselectedB2b,
@@ -1065,6 +1067,16 @@ export function FinanceFneTab({
       {previewFne && (
         <div className="fixed inset-0 z-50 bg-[#0B1220]/70 flex items-center justify-center p-4">
           <div className="bg-[var(--rm-surface)] rounded-2xl border border-[var(--rm-border)] max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4">
+            {restaurantBrand && (
+              <div className="flex items-center gap-3 pb-3 border-b border-[var(--rm-border)]">
+                {restaurantBrand.logoUrl && <img src={restaurantBrand.logoUrl} alt={restaurantBrand.name + ' — logo'} className="w-16 h-16 object-contain rounded-lg bg-white p-1" />}
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-[var(--rm-ink)]">{restaurantBrand.name}</p>
+                  {restaurantBrand.slogan && <p className="text-xs italic text-[var(--rm-ink-muted)]">{restaurantBrand.slogan}</p>}
+                  {(restaurantBrand.phone || restaurantBrand.city) && <p className="text-[11px] text-[var(--rm-ink-muted)]">{[restaurantBrand.phone, restaurantBrand.city].filter(Boolean).join(' · ')}</p>}
+                </div>
+              </div>
+            )}
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-bold text-[#FF8738] uppercase tracking-wide">

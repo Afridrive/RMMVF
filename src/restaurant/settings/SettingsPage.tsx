@@ -130,6 +130,8 @@ export function SettingsPage() {
         method: 'PATCH',
         body: JSON.stringify({
           name: resto.name,
+          logoUrl: resto.logoUrl || '',
+          slogan: resto.slogan || '',
           phone: resto.phone,
           address: resto.address,
           city: resto.city,

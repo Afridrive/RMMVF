@@ -504,6 +504,8 @@ export async function sendAuthTransactionalEmail(params: {
 export interface B2bInvoiceEmailPayload {
   restaurantName: string;
   restaurantPhone?: string;
+  restaurantLogoUrl?: string;
+  restaurantSlogan?: string;
   invoiceNumber: string;
   docType: 'PROFORMA' | 'INVOICE';
   clientName: string;
@@ -542,6 +544,14 @@ export async function sendB2bInvoiceEmail(
   }
 
   const docLabel = payload.docType === 'INVOICE' ? 'Facture' : 'Devis Proforma';
+  const logoMatch = payload.restaurantLogoUrl?.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  const logoAttachments = logoMatch
+    ? [{
+        filename: `restaurant-logo.${logoMatch[1] === 'jpeg' ? 'jpg' : logoMatch[1]}`,
+        content: Buffer.from(logoMatch[2], 'base64'),
+        cid: 'restomax-restaurant-logo',
+      }]
+    : [];
   const subject = `[${payload.restaurantName}] ${docLabel} ${payload.invoiceNumber} — ${Number(payload.totalTtcXof).toLocaleString('fr-FR')} FCFA TTC`;
   const linesText = payload.items
     .map(
@@ -584,8 +594,10 @@ export async function sendB2bInvoiceEmail(
   const html = `
     <div style="font-family: Inter, Arial, sans-serif; color: #182333; max-width: 640px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
       <div style="background: #182333; color: #ffffff; padding: 18px 24px;">
+        ${logoAttachments.length ? '<img src="cid:restomax-restaurant-logo" alt="" style="display:block;max-width:150px;max-height:64px;object-fit:contain;margin-bottom:12px;background:#fff;padding:6px;border-radius:8px;" />' : ''}
         <p style="margin: 0; font-size: 12px; color: #FF8738; font-weight: 700;">${escapeHtmlText(docLabel.toUpperCase())} · ${escapeHtmlText(payload.invoiceNumber)}</p>
         <h2 style="margin: 6px 0 0; font-size: 18px;">${escapeHtmlText(payload.restaurantName)}</h2>
+        ${payload.restaurantSlogan ? `<p style="margin:6px 0 0;font-size:12px;color:#e2e8f0;font-style:italic;">${escapeHtmlText(payload.restaurantSlogan)}</p>` : ''}
       </div>
       <div style="padding: 20px 24px; background: #ffffff;">
         <p style="margin-top: 0; font-size: 14px;">Bonjour <strong>${escapeHtmlText(payload.clientName)}</strong>${payload.clientCompany ? ` (${escapeHtmlText(payload.clientCompany)})` : ''},</p>
@@ -619,6 +631,7 @@ export async function sendB2bInvoiceEmail(
       subject,
       text,
       html,
+      ...(logoAttachments.length ? { attachments: logoAttachments } : {}),
     });
     return { dispatched: true, status: 'SENT', recipients: [recipient] };
   } catch (err) {
