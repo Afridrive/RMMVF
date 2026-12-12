@@ -951,7 +951,7 @@ test('9. Dedicated POS PIN operators, waiter/cashier fast switching & email veri
   assert.equal(meAfterVerify.data.user.emailVerified, true);
 });
 
-test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password, atomic invoice activation, CRUD & SSRF guard', async () => {
+test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, pending owner activation, atomic invoice activation, CRUD & SSRF guard', async () => {
   const saLogin = await req('/api/auth/login', {
     method: 'POST',
     body: { email: 'superadmin@restomax.ci', password: 'RestoMax2026!' },
@@ -967,7 +967,7 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password
   assert.equal(typeof dash.data.kpis.trialExpiringSoonCount, 'number');
   assert.ok(Array.isArray(dash.data.monthlyPlatformSeries));
 
-  // 2. Lead conversion with legacy 'PRO' maps to 'PROFESSIONNEL', sets random password (not hardcoded) & verified email
+  // 2. Lead conversion with legacy 'PRO' maps to 'PROFESSIONNEL' and never exposes credentials before owner activation
   const leadRes = await req('/api/public/demo-requests', {
     method: 'POST',
     body: {
@@ -994,9 +994,9 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password
   });
   assert.equal(convert.status, 201);
   assert.equal(convert.data.planCode, 'PROFESSIONNEL');
-  assert.ok(convert.data.tempPassword);
-  assert.notEqual(convert.data.tempPassword, 'RestoMax2026!');
-  assert.ok(convert.data.previewResetToken);
+  assert.equal(convert.data.ownerActivation, 'PENDING');
+  assert.equal(Object.hasOwn(convert.data, 'tempPassword'), false);
+  assert.equal(Object.hasOwn(convert.data, 'previewResetToken'), false);
 
   const convertedRid = convert.data.restaurantId as string;
   const detail = await req(`/api/superadmin/restaurants/${convertedRid}`, { token: saToken });
@@ -1010,7 +1010,7 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password
     usersCheck.data.users as Array<{ id: string; email: string; emailVerified: boolean }>
   ).find((u) => u.email === 'awa.terrazza@example.ci');
   assert.ok(awaUserRow);
-  assert.equal(awaUserRow!.emailVerified, true);
+  assert.equal(awaUserRow!.emailVerified, false);
 
   // 3. Edit restaurant profile
   const patchRest = await req(`/api/superadmin/restaurants/${convertedRid}`, {
