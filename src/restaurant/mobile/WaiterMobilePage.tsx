@@ -63,17 +63,18 @@ export function WaiterMobilePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const canEncash = can('pos:pay');
   const initialTabParam = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState<MobileTab>(() => {
     if (
       initialTabParam === 'tables' ||
       initialTabParam === 'order' ||
       initialTabParam === 'alerts' ||
-      initialTabParam === 'pay'
+      (initialTabParam === 'pay' && canEncash)
     ) {
       return initialTabParam;
     }
-    if (searchParams.get('orderId')) return 'pay';
+    if (searchParams.get('orderId') && canEncash) return 'pay';
     return 'tables';
   });
 
@@ -268,7 +269,7 @@ export function WaiterMobilePage() {
 
   useEffect(() => {
     const qOrderId = searchParams.get('orderId');
-    if (!qOrderId || orders.length === 0) return;
+    if (!qOrderId || !canEncash || orders.length === 0) return;
     const found = orders.find((o) => o.id === qOrderId);
     if (found && found.status !== 'CANCELLED' && found.totalXof > found.paidXof) {
       openPaySheet(found);
@@ -282,7 +283,7 @@ export function WaiterMobilePage() {
         { replace: true },
       );
     }
-  }, [orders, searchParams, setSearchParams]);
+  }, [canEncash, orders, searchParams, setSearchParams]);
 
   const toggleSound = () => {
     setSoundEnabled((prev) => {
@@ -386,6 +387,10 @@ export function WaiterMobilePage() {
   );
 
   const openPaySheet = (ord: Order) => {
+    if (!canEncash) {
+      notify('Demandez au caissier d’effectuer l’encaissement.', 'info');
+      return;
+    }
     const remaining = Math.max(0, ord.totalXof - ord.paidXof);
     setLastReceipt(null);
     setPaySheetOrder(ord);
@@ -607,6 +612,10 @@ export function WaiterMobilePage() {
   };
 
   const handleConfirmPayment = async () => {
+    if (!canEncash) {
+      notify('Vous ne disposez pas du droit d’encaissement.', 'error');
+      return;
+    }
     if (!paySheetOrder || payAmount <= 0 || paying) return;
     setPaying(true);
     try {
@@ -870,13 +879,17 @@ export function WaiterMobilePage() {
                 onAckCall={(id) => void handleAckCall(id)}
                 onAckNotification={(id) => void handleAckNotification(id)}
                 onPayOrder={(ord) => {
+                  if (!canEncash) {
+                    notify('Demandez au caissier d’effectuer l’encaissement.', 'info');
+                    return;
+                  }
                   setActiveTab('pay');
                   openPaySheet(ord);
                 }}
               />
             )}
 
-            {activeTab === 'pay' && (
+            {activeTab === 'pay' && canEncash && (
               <WaiterPayTab
                 unpaidCount={unpaidOrders.length}
                 filteredUnpaidOrders={filteredUnpaidOrders}
@@ -894,7 +907,7 @@ export function WaiterMobilePage() {
 
       <nav
         aria-label="Navigation mobile serveur"
-        className="fixed bottom-0 left-0 right-0 z-40 h-[60px] bg-[var(--rm-surface)]/95 backdrop-blur-md border-t border-[var(--rm-border)] grid grid-cols-4 items-center px-1"
+        className={`fixed bottom-0 left-0 right-0 z-40 h-[60px] bg-[var(--rm-surface)]/95 backdrop-blur-md border-t border-[var(--rm-border)] ${canEncash ? 'grid-cols-4' : 'grid-cols-3'} grid items-center px-1`}
       >
         {(
           [
@@ -916,12 +929,12 @@ export function WaiterMobilePage() {
               Icon: BellRing,
               badge: totalAlertsBadge,
             },
-            {
-              id: 'pay',
+            ...(canEncash ? [{
+              id: 'pay' as const,
               label: 'Encaisser',
               Icon: CreditCard,
               badge: unpaidOrders.length,
-            },
+            }] : []),
           ] as const
         ).map(({ id, label, Icon, badge }) => {
           const active = activeTab === id;
@@ -953,7 +966,7 @@ export function WaiterMobilePage() {
         })}
       </nav>
 
-      <WaiterPaySheet
+      {canEncash && <WaiterPaySheet
         paySheetOrder={paySheetOrder}
         onClose={() => setPaySheetOrder(null)}
         payMethod={payMethod}
@@ -962,7 +975,7 @@ export function WaiterMobilePage() {
         onChangePayAmount={setPayAmount}
         paying={paying}
         onConfirmPayment={() => void handleConfirmPayment()}
-      />
+      />}
 
       <PosOptionModal
         item={optionPickerItem}
