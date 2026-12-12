@@ -662,7 +662,7 @@ export async function initiatePublicReservationDepositCheckout(
     throw new AppError(400, 'Veuillez sélectionner un restaurant.');
   }
 
-  const resto = await publicRepository.findPublicRestaurantForReservation(targetRef);
+  const resto = await withTransaction((trx) => publicRepository.findPublicRestaurantForReservation(targetRef, trx));
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
@@ -797,10 +797,11 @@ export async function initiatePublicReservationDepositCheckout(
   };
 
   if (idempotencyKey) {
-    const existing = await publicRepository.findReservationByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findReservationByIdempotencyKey(
       restaurantId,
       idempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       if (
         existing.idempotencyFingerprint &&
@@ -1091,14 +1092,15 @@ export async function getPublicReservationDepositStatus(
     throw new AppError(401, 'Jeton de suivi de réservation invalide ou expiré.');
   }
 
-  const row = await publicRepository.findReservationByIdOrToken({ reservationId });
+  const row = await withTransaction((trx) => publicRepository.findReservationByIdOrToken({ reservationId }, trx));
   if (!row || String(row.restaurant_id) !== verified.restaurantId) {
     throw new AppError(404, 'Réservation introuvable.');
   }
 
-  const resto = await publicRepository.findPublicRestaurantForReservation(
+  const resto = await withTransaction((trx) => publicRepository.findPublicRestaurantForReservation(
     verified.restaurantId,
-  );
+    trx,
+  ));
   if (!resto) {
     throw new AppError(404, 'Établissement introuvable.');
   }
