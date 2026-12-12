@@ -57,7 +57,7 @@ export function PosPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [combos, setCombos] = useState<MenuCombo[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
-  const [restaurantProfile, setRestaurantProfile] = useState<Restaurant | null>(null);
+  const [restaurantProfile, setRestaurantProfile] = useState<Pick<Restaurant, 'name' | 'logoUrl' | 'slogan' | 'phone' | 'city'> | null>(null);
   const [receiptPaperWidth, setReceiptPaperWidth] = useState<'58mm' | '80mm'>('80mm');
   const [openOrders, setOpenOrders] = useState<Order[]>([]);
   const [customersList, setCustomersList] = useState<CustomerProfile[]>([]);
@@ -146,7 +146,10 @@ export function PosPage() {
             () => ({ customers: [] as CustomerProfile[] }),
           )
         : Promise.resolve({ customers: [] as CustomerProfile[] }),
-      apiFetch<{ restaurant: Restaurant }>('/api/restaurant/settings').catch(() => null),
+      apiFetch<{
+        restaurant: Pick<Restaurant, 'name' | 'logoUrl' | 'slogan' | 'phone' | 'city'>;
+        paperWidth: '58mm' | '80mm';
+      }>('/api/restaurant/brand').catch(() => null),
     ]);
 
     const availableItems = m.items.filter((i) => i.available);
@@ -161,7 +164,7 @@ export function PosPage() {
     setTables(tRes.tables);
     if (settingsRes?.restaurant) {
       setRestaurantProfile(settingsRes.restaurant);
-      setReceiptPaperWidth(settingsRes.restaurant.printerSettings?.paperWidth || '80mm');
+      setReceiptPaperWidth(settingsRes.paperWidth || '80mm');
     }
     setOpenOrders(activeOrders);
     setCustomersList(custRes.customers || []);
