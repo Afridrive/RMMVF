@@ -54,3 +54,4 @@ test('Wave webhook signature validates raw bytes and enforces timestamp freshnes
     await closeDatabase();
   }
 });
+// This test file also ensures the provider-specific signature helper remains part of the CI suite.
