@@ -465,6 +465,8 @@ export class B2bInvoicesService extends BaseService<OperationsRepository> {
         const b2bEmailPayload = {
           restaurantName,
           restaurantPhone: String(resto.phone || ''),
+          restaurantLogoUrl: String(resto.logoUrl || ''),
+          restaurantSlogan: String(resto.slogan || ''),
           invoiceNumber: doc.invoiceNumber,
           docType: doc.docType,
           clientName: doc.clientName,
