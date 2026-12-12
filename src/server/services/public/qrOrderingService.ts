@@ -165,7 +165,7 @@ export async function submitQrOrder(
     throw new AppError(400, 'Votre panier est vide.');
   }
 
-  const qrRow = await publicRepository.findQrContextByToken(token);
+  const qrRow = await withTransaction((trx) => publicRepository.findQrContextByToken(token, trx));
   if (!qrRow || qrRow.qr_status !== 'ACTIVE') {
     throw new AppError(410, 'QR code révoqué ou invalide.');
   }
@@ -193,7 +193,7 @@ export async function submitQrOrder(
   });
 
   if (sessionId) {
-    const sess = await publicRepository.findQrTableSession(String(sessionId));
+    const sess = await withTransaction((trx) => publicRepository.findQrTableSession(String(sessionId), trx));
     if (
       !sess ||
       String(sess.restaurant_id) !== restaurantId ||
@@ -209,10 +209,11 @@ export async function submitQrOrder(
   }
 
   if (cleanIdempotencyKey) {
-    const existingOrder = await publicRepository.findOrderByIdempotencyKey(
+    const existingOrder = await withTransaction((trx) => publicRepository.findOrderByIdempotencyKey(
       restaurantId,
       cleanIdempotencyKey,
-    );
+      trx,
+    ));
     if (existingOrder) {
       if (
         existingOrder.idempotency_fingerprint &&
@@ -238,10 +239,11 @@ export async function submitQrOrder(
       };
     }
 
-    const existingAddition = await publicRepository.findQrOrderAdditionByIdempotencyKey(
+    const existingAddition = await withTransaction((trx) => publicRepository.findQrOrderAdditionByIdempotencyKey(
       restaurantId,
       cleanIdempotencyKey,
-    );
+      trx,
+    ));
     if (existingAddition) {
       if (
         existingAddition.idempotency_fingerprint &&
@@ -252,10 +254,11 @@ export async function submitQrOrder(
           'Cette clé d’idempotence a déjà été utilisée pour une autre commande.',
         );
       }
-      const existingOrderRow = await publicRepository.findOrderForUpdate(
+      const existingOrderRow = await withTransaction((trx) => publicRepository.findOrderForUpdate(
         String(existingAddition.order_id),
         restaurantId,
-      );
+        trx,
+      ));
       return {
         deduplicated: true,
         order: {
@@ -756,7 +759,7 @@ export async function submitQrOrder(
 }
 
 export async function trackQrOrder(token: string, orderId: string) {
-  const result = await publicRepository.findTrackedQrOrder(token, orderId);
+  const result = await withTransaction((trx) => publicRepository.findTrackedQrOrder(token, orderId, trx));
   if (!result) {
     throw new AppError(404, 'Commande introuvable pour cette table.');
   }
@@ -830,10 +833,11 @@ export async function payQrOrder(
     : null;
 
   if (idempotencyKey) {
-    const existing = await publicRepository.findQrPaymentByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findQrPaymentByIdempotencyKey(
       order.restaurant_id,
       idempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       const existingAmt = Number(existing.amountXof);
       const amtMismatch =
@@ -858,10 +862,11 @@ export async function payQrOrder(
   }
 
   if (!isCashRequest) {
-    const existingPending = await publicRepository.findPendingPaymentForOrder(
+    const existingPending = await withTransaction((trx) => publicRepository.findPendingPaymentForOrder(
       order.restaurant_id,
       order.id,
-    );
+      trx,
+    ));
     if (existingPending) {
       if (
         String(existingPending.method) !== method ||
