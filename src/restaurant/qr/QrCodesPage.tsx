@@ -5,7 +5,7 @@ import { Link, Navigate } from 'react-router-dom';
 import { Copy, ExternalLink, Plus, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { useToast } from '../../components/Toast';
-import type { DiningTable } from '../../types';
+import type { DiningTable, Restaurant } from '../../types';
 
 function QrCodeImage({ token, alt }: { token: string; alt: string }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -52,12 +52,14 @@ function QrCodeImage({ token, alt }: { token: string; alt: string }) {
 
 export function QrCodesPanel({
   tables,
+  restaurant,
   unassignedQrCodes,
   onReload,
   onConfigureTables,
   canManageQr = true,
 }: {
   tables: DiningTable[];
+  restaurant?: Restaurant | null;
   unassignedQrCodes: Array<{ id: string; token: string; version: number; createdAt: string }>;
   onReload: () => void;
   onConfigureTables?: () => void;
@@ -155,6 +157,38 @@ export function QrCodesPanel({
         )}
       </div>
 
+      <div className="qr-print-document" aria-hidden="true">
+        {tables.filter((table) => Boolean(table.qrToken)).map((table) => {
+          const logoUrl = restaurant?.logoUrl;
+          const slogan = restaurant?.slogan || 'Une belle expérience commence à table.';
+          const contacts = [restaurant?.phone ? 'Tél. : ' + restaurant.phone : '', restaurant?.email || '', [restaurant?.address, restaurant?.city].filter(Boolean).join(' · ')].filter(Boolean);
+          return (
+            <article className="qr-tent-page" key={table.id} data-testid="qr-tent-print-card">
+              <div className="qr-tent-transfer">
+                <section className="qr-tent-face qr-tent-face-front">
+                  <div className="qr-tent-brand">
+                    {logoUrl ? <img className="qr-tent-logo" src={logoUrl} alt="" /> : <span className="qr-tent-monogram">{(restaurant?.name || "R").trim().slice(0, 2).toUpperCase()}</span>}
+                    <div className="qr-tent-brand-copy"><strong>{restaurant?.name || "Votre restaurant"}</strong><span>{slogan}</span></div>
+                  </div>
+                  <div className="qr-tent-table-label">{table.zone} · {table.label}</div>
+                  <div className="qr-tent-main"><QrCodeImage token={table.qrToken!} alt={"Menu QR " + table.label} /><strong>SCANNEZ & DÉCOUVREZ</strong><span>Notre menu · Commandez directement à table</span></div>
+                  <div className="qr-tent-contact"><strong>Bienvenue chez nous !</strong>{contacts.map((contact) => <span key={contact}>{contact}</span>)}{restaurant?.phone && <span>WhatsApp : {restaurant.phone}</span>}</div>
+                </section>
+                <div className="qr-tent-fold-line"><span>PLI</span></div>
+                <section className="qr-tent-face qr-tent-face-back">
+                  <div className="qr-tent-brand">
+                    {logoUrl ? <img className="qr-tent-logo" src={logoUrl} alt="" /> : <span className="qr-tent-monogram">{(restaurant?.name || "R").trim().slice(0, 2).toUpperCase()}</span>}
+                    <div className="qr-tent-brand-copy"><strong>{restaurant?.name || "Votre restaurant"}</strong><span>{slogan}</span></div>
+                  </div>
+                  <div className="qr-tent-table-label">{table.zone} · {table.label}</div>
+                  <div className="qr-tent-main"><QrCodeImage token={table.qrToken!} alt={"Menu QR " + table.label} /><strong>SCANNEZ & DÉCOUVREZ</strong><span>Notre menu · Commandez directement à table</span></div>
+                  <div className="qr-tent-contact"><strong>Bienvenue chez nous !</strong>{contacts.map((contact) => <span key={contact}>{contact}</span>)}{restaurant?.phone && <span>WhatsApp : {restaurant.phone}</span>}</div>
+                </section>
+              </div>
+            </article>
+          );
+        })}
+      </div>
       {tables.length === 0 ? (
         <div className="bg-[var(--rm-surface)] rounded-xl border border-[var(--rm-border)] p-10 text-center space-y-3">
           <p className="text-sm font-semibold text-[var(--rm-ink)]">
