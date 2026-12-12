@@ -451,6 +451,86 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
       403,
     );
 
+    // Owner permission delegation is bounded by each target role's ceiling.
+    const ownerCannotEscalateCashier = await request(app)
+      .patch(`/api/restaurant/staff/${cashierRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['pos:refund'] });
+    assert.equal(ownerCannotEscalateCashier.status, 400);
+
+    // A manager with staff:manage can manage ordinary staff, but never the owner or another manager.
+    const ownerMember = (await kx('restaurant_members')
+      .select('id')
+      .where({ restaurant_id: alphaId, user_id: alphaReg.body.user.id })
+      .first()) as { id: string };
+    assert.ok(ownerMember);
+    const opsManagerRes = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        fullName: 'Manager Operations',
+        email: 'manager.operations@abidjan.ci',
+        password: 'OpsManagerSecure#2026',
+        role: 'MANAGER',
+        customPermissions: ['staff:manage', 'dashboard:read'],
+      });
+    assert.equal(opsManagerRes.status, 201);
+    const opsManagerLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.operations@abidjan.ci', password: 'OpsManagerSecure#2026' });
+    assert.equal(opsManagerLogin.status, 200);
+    const opsManagerToken = opsManagerLogin.body.token as string;
+
+    const managerCannotCreateManager = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .send({
+        fullName: 'Forbidden Manager',
+        email: 'forbidden.manager@abidjan.ci',
+        password: 'ForbiddenManager#2026',
+        role: 'MANAGER',
+        customPermissions: ['dashboard:read'],
+      });
+    assert.equal(managerCannotCreateManager.status, 400);
+
+    const managerCannotEditOwner = await request(app)
+      .patch(`/api/restaurant/staff/${ownerMember.id}`)
+      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .send({ fullName: 'Modified Owner' });
+    assert.equal(managerCannotEditOwner.status, 403);
+
+    const managerCannotEditManager = await request(app)
+      .patch(`/api/restaurant/staff/${financeReaderRes.body.id}`)
+      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .send({ fullName: 'Modified Manager' });
+    assert.equal(managerCannotEditManager.status, 403);
+
+    const managerCannotDeleteManager = await request(app)
+      .delete(`/api/restaurant/staff/${financeReaderRes.body.id}`)
+      .set('Authorization', `Bearer ${opsManagerToken}`);
+    assert.equal(managerCannotDeleteManager.status, 403);
+
+    const managerCannotPromoteWaiter = await request(app)
+      .patch(`/api/restaurant/staff/${waiterRes.body.id}`)
+      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .send({ role: 'MANAGER' });
+    assert.equal(managerCannotPromoteWaiter.status, 403);
+
+    // Owner can revoke a delegated finance-read permission; a fresh login reflects the new boundary.
+    const ownerRevokesFinanceRead = await request(app)
+      .patch(`/api/restaurant/staff/${financeReaderRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['dashboard:read'] });
+    assert.equal(ownerRevokesFinanceRead.status, 200);
+    const readerRelogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'compta.alpha@abidjan.ci', password: 'Password123!' });
+    assert.equal(readerRelogin.status, 200);
+    const financeAfterRevocation = await request(app)
+      .get('/api/restaurant/finance')
+      .set('Authorization', `Bearer ${readerRelogin.body.token}`);
+    assert.equal(financeAfterRevocation.status, 403);
+
     // Cashier can create an order and take a cash payment, but cannot refund or manage tables.
     const cashierOrder = await request(app)
       .post('/api/restaurant/orders')
