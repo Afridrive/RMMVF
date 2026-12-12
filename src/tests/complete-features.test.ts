@@ -2851,3 +2851,122 @@ test('24. SYSCOHADA accounting rejects unbalanced entries and prevents duplicate
     .reduce((sum, row) => sum + row.creditTotalXof, 0);
   assert.equal(debitTotal, creditTotal, 'Trial balance must remain balanced after reversal');
 });
+
+test('25. POS recipe stock consumption, unit conversion, idempotent order replay and cancellation restoration', async () => {
+  const login = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'proprietaire@lesillage.ci', password: 'RestoMax2026!' },
+  });
+  assert.equal(login.status, 200);
+  const token = login.data.token as string;
+
+  const stockCreated = await req('/api/restaurant/stocks', {
+    method: 'POST',
+    token,
+    body: {
+      name: 'Lait recette POS conversion test',
+      unit: 'L',
+      quantity: 2,
+      minThreshold: 0,
+      unitCostXof: 900,
+      manualTracking: false,
+    },
+  });
+  assert.equal(stockCreated.status, 201);
+  const stockId = String(stockCreated.data.id);
+
+  const menu = await req('/api/restaurant/menu', { token });
+  const categoryId = String(menu.data.categories[0].id);
+  const menuItem = await req('/api/restaurant/menu/items', {
+    method: 'POST',
+    token,
+    body: {
+      categoryId,
+      name: 'Boisson recette 250 ml',
+      priceXof: 2500,
+      available: true,
+      recipeLines: [{ stockId, quantityPerUnit: 250, recipeUnit: 'ml' }],
+    },
+  });
+  assert.equal(menuItem.status, 201);
+  const menuItemId = String(menuItem.data.id);
+
+  const orderBody = {
+    orderType: 'TAKEAWAY',
+    customerName: 'Test consommation recette',
+    idempotencyKey: 'recipe_stock_order_once_25',
+    items: [{ menuItemId, quantity: 2 }],
+  };
+  const order = await req('/api/restaurant/orders', {
+    method: 'POST',
+    token,
+    body: orderBody,
+  });
+  assert.equal(order.status, 201);
+  const orderId = String(order.data.order.id);
+
+  const afterOrder = await req('/api/restaurant/stocks', { token });
+  const consumedStock = (afterOrder.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(consumedStock?.quantity, 1.5, '2 portions x 250 ml must consume exactly 0.5 L');
+
+  const duplicateOrder = await req('/api/restaurant/orders', {
+    method: 'POST',
+    token,
+    body: orderBody,
+  });
+  assert.equal(duplicateOrder.status, 200);
+  assert.equal(duplicateOrder.data.deduplicated, true);
+  assert.equal(duplicateOrder.data.order.id, orderId);
+
+  const afterReplay = await req('/api/restaurant/stocks', { token });
+  const unchangedStock = (afterReplay.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(unchangedStock?.quantity, 1.5, 'An idempotent order replay must not deduct ingredients twice');
+
+  const orderMovements = (afterReplay.data.movements as Array<{
+    stockName: string; movementType: string; quantityDelta: number; reason: string;
+  }>).filter((movement) =>
+    movement.stockName === 'Lait recette POS conversion test' &&
+    movement.movementType === 'AUTO_ORDER' &&
+    movement.reason.includes(orderId),
+  );
+  assert.equal(orderMovements.length, 1);
+  assert.equal(Number(orderMovements[0].quantityDelta), -0.5);
+
+  const cancel = await req(`/api/restaurant/orders/${orderId}/status`, {
+    method: 'PATCH',
+    token,
+    body: { status: 'CANCELLED' },
+  });
+  assert.equal(cancel.status, 200);
+
+  const afterCancel = await req('/api/restaurant/stocks', { token });
+  const restoredStock = (afterCancel.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(restoredStock?.quantity, 2, 'Cancelling an unstarted order must restore consumed ingredients');
+
+  const allMovements = (afterCancel.data.movements as Array<{
+    stockName: string; movementType: string; quantityDelta: number; reason: string;
+  }>).filter((movement) =>
+    movement.stockName === 'Lait recette POS conversion test' &&
+    movement.reason.includes(orderId),
+  );
+  assert.equal(allMovements.filter((movement) => movement.movementType === 'AUTO_ORDER').length, 1);
+  assert.equal(allMovements.filter((movement) => movement.movementType === 'CANCEL_RESTORE').length, 1);
+  assert.equal(
+    Number(allMovements.find((movement) => movement.movementType === 'CANCEL_RESTORE')?.quantityDelta),
+    0.5,
+  );
+
+  const duplicateCancel = await req(`/api/restaurant/orders/${orderId}/status`, {
+    method: 'PATCH',
+    token,
+    body: { status: 'CANCELLED' },
+  });
+  assert.equal(duplicateCancel.status, 409);
+  const afterDuplicateCancel = await req('/api/restaurant/stocks', { token });
+  const finalStock = (afterDuplicateCancel.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(finalStock?.quantity, 2, 'A repeated cancellation must not restore stock twice');
+});
