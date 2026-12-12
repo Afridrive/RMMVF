@@ -18,7 +18,7 @@ export function ActivateOwnerPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { notify } = useToast();
-  const token = params.get('token') || '';
+  const [token] = useState(() => params.get('token') || '');
   const [validation, setValidation] = useState<OwnerActivationValidation | null>(null);
   const [checking, setChecking] = useState(true);
   const [password, setPassword] = useState('');
@@ -30,6 +30,16 @@ export function ActivateOwnerPage() {
 
   useEffect(() => {
     let active = true;
+    // Keep the one-time credential in component memory, not browser history or copied URLs.
+    const currentUrl = new URL(window.location.href);
+    if (currentUrl.searchParams.has('token')) {
+      currentUrl.searchParams.delete('token');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`,
+      );
+    }
     if (!token) {
       setValidation({ valid: false, reason: 'MISSING' });
       setChecking(false);
