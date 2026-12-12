@@ -623,6 +623,18 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
       });
     assert.equal(cashierPay.status, 201);
 
+    const cashierCannotChangeMenuPrice = await request(app)
+      .patch(`/api/restaurant/menu/items/${itemRes.body.id}`)
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ priceXof: 1 });
+    assert.equal(cashierCannotChangeMenuPrice.status, 403);
+
+    const cashierCannotManageStaff = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ fullName: 'Unauthorized Staff', email: 'unauthorized.staff@abidjan.ci', role: 'WAITER' });
+    assert.equal(cashierCannotManageStaff.status, 403);
+
     const cashierRefundDenied = await request(app)
       .post('/api/restaurant/payments/payment-not-found/refund')
       .set('Authorization', `Bearer ${cashierToken}`)
