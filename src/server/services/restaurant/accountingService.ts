@@ -962,11 +962,9 @@ export async function syncOperationsToAccounting(auth: AuthContext) {
       .whereIn('p.status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
       .orderBy('p.created_at', 'asc')) as Array<Record<string, unknown>>;
 
-    const paymentMethodById = new Map<string, string>();
     for (const p of payments) {
       const id = String(p.id);
       const method = String(p.method || 'CASH');
-      paymentMethodById.set(id, method);
       const amount = Math.max(0, Math.round(Number(p.amount_xof || 0)));
       if (amount <= 0 || postedKeys.has(`PAYMENT::${id}`)) continue;
 
