@@ -296,6 +296,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       restaurantName: string;
       restaurantStatus: string;
       restaurantDeletedAt: string | null;
+      restaurantActivationPending: number | boolean;
       userStatus: string;
       activationPending: number | boolean;
       memberStatus: string;
@@ -307,7 +308,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       const pending = await superadminRepository.findPendingOwnerActivation(restaurantId, trx);
       if (!pending) throw new AppError(404, 'Aucune invitation propriétaire en attente.');
       owner = pending;
-      if (owner.userStatus !== 'ACTIVE' || !owner.activationPending || owner.memberStatus !== 'PENDING') {
+      if (owner.userStatus !== 'ACTIVE' || !owner.activationPending || !owner.restaurantActivationPending || owner.memberStatus !== 'PENDING') {
         throw new AppError(409, 'Le compte propriétaire n’est pas en attente d’activation.');
       }
       if (owner.restaurantDeletedAt || owner.restaurantStatus === 'DELETED') {
