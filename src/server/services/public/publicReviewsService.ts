@@ -301,7 +301,7 @@ export async function submitPublicServiceRatingBySlug(
   broadcastRestaurantEvent(restaurantId, 'review:created', { review: created });
   return {
     review: created,
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
     recentReviews: await withTransaction((trx) => publicRepository.findPublicRecentReviews(restaurantId, 30, trx)),
   };
 }
