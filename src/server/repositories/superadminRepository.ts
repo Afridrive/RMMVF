@@ -439,14 +439,14 @@ export class SuperadminRepository extends BaseRepository {
     return (await this.kx(trx)('users as u')
       .join('restaurant_members as rm', 'rm.user_id', 'u.id')
       .join('restaurants as r', 'r.id', 'rm.restaurant_id')
-      .select('u.id as userId', 'u.email', 'u.full_name as fullName', 'r.name as restaurantName', 'r.status as restaurantStatus', 'r.deleted_at as restaurantDeletedAt', 'u.status as userStatus', 'u.activation_pending as activationPending', 'rm.status as memberStatus')
+      .select('u.id as userId', 'u.email', 'u.full_name as fullName', 'r.name as restaurantName', 'r.status as restaurantStatus', 'r.deleted_at as restaurantDeletedAt', 'r.owner_activation_pending as restaurantActivationPending', 'u.status as userStatus', 'u.activation_pending as activationPending', 'rm.status as memberStatus')
       .where('rm.restaurant_id', restaurantId)
       .andWhere('rm.role', 'OWNER')
       .orderBy('rm.created_at', 'asc')
       .forUpdate()
       .first()) as {
         userId: string; email: string; fullName: string; restaurantName: string;
-        restaurantStatus: string; restaurantDeletedAt: string | null;
+        restaurantStatus: string; restaurantDeletedAt: string | null; restaurantActivationPending: number | boolean;
         userStatus: string; activationPending: number | boolean; memberStatus: string;
       } | undefined;
   }
