@@ -83,7 +83,7 @@ async function createReviewForTrackedOrder(
         ? 'STOREFRONT_ORDER'
         : 'QR_ORDER';
 
-    const created = await publicRepository.insertCustomerReview({
+    const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
       restaurantId: ordRow.restaurant_id,
       orderId: String(order.id),
       orderNumber: String(order.order_number),
@@ -151,7 +151,7 @@ export async function submitQrServiceRating(
     'Trop d’évaluations envoyées en peu de temps. Veuillez patienter un instant.',
   );
 
-  const qrRow = await publicRepository.findQrContextByToken(token);
+  const qrRow = await withTransaction((trx) => publicRepository.findQrContextByToken(token, trx));
   if (!qrRow) {
     throw new AppError(404, 'QR code introuvable ou invalide.');
   }
@@ -181,12 +181,12 @@ export async function submitQrServiceRating(
     waiterName: parsed.waiterName,
     channel: 'QR_SERVICE',
     comment: parsed.comment,
-  });
+  }, trx));
 
   broadcastRestaurantEvent(restaurantId, 'review:created', { review: created });
   return {
     review: created,
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
   };
 }
 
@@ -194,7 +194,7 @@ export async function submitStorefrontServiceRating(
   slug: string,
   body: Record<string, unknown>,
 ) {
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findStorefrontBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Vitrine restaurant introuvable.');
   }
@@ -232,7 +232,7 @@ export async function submitStorefrontServiceRating(
 }
 
 export async function getPublicReviewsContext(slug: string) {
-  const resto = await publicRepository.findActiveRestaurantBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findActiveRestaurantBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
@@ -253,9 +253,9 @@ export async function getPublicReviewsContext(slug: string) {
       address: String(resto.address || ''),
       openingHours: String(resto.opening_hours || ''),
     },
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
-    waiters: await publicRepository.findServiceWaiterNames(restaurantId),
-    recentReviews: await publicRepository.findPublicRecentReviews(restaurantId, 30),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
+    waiters: await withTransaction((trx) => publicRepository.findServiceWaiterNames(restaurantId, trx)),
+    recentReviews: await withTransaction((trx) => publicRepository.findPublicRecentReviews(restaurantId, 30, trx)),
   };
 }
 
@@ -302,6 +302,6 @@ export async function submitPublicServiceRatingBySlug(
   return {
     review: created,
     ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
-    recentReviews: await publicRepository.findPublicRecentReviews(restaurantId, 30),
+    recentReviews: await withTransaction((trx) => publicRepository.findPublicRecentReviews(restaurantId, 30, trx)),
   };
 }
