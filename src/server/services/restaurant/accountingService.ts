@@ -1375,11 +1375,11 @@ export async function getAccountingWorkspace(
       ? (query.journalCode.trim().toUpperCase() as AccountingJournalCode)
       : undefined;
 
-  const conn = getKnex();
-  const accounts = await ensureDefaultChartOfAccounts(rid, conn);
+  return withTransaction(async (trx) => {
+  const accounts = await ensureDefaultChartOfAccounts(rid, trx);
   const accountById = new Map(accounts.map((a) => [a.id, a]));
 
-  const entriesQb = conn('accounting_entries')
+  const entriesQb = trx('accounting_entries')
     .select('*')
     .where('restaurant_id', rid);
   if (startDate) entriesQb.andWhere('entry_date', '>=', startDate);
@@ -1394,7 +1394,7 @@ export async function getAccountingWorkspace(
   const entryIds = entryRows.map((e) => String(e.id));
   const linesByEntry = new Map<string, AccountingEntryLine[]>();
   if (entryIds.length > 0) {
-    const lineRows = (await conn('accounting_entry_lines')
+    const lineRows = (await trx('accounting_entry_lines')
       .select('*')
       .where('restaurant_id', rid)
       .whereIn('entry_id', entryIds)
@@ -1436,12 +1436,12 @@ export async function getAccountingWorkspace(
   }));
 
   // Aggregate all period lines (regardless of journal filter) for Trial Balance & Statements
-  const aggQb = conn('accounting_entry_lines as l')
+  const aggQb = trx('accounting_entry_lines as l')
     .join('accounting_entries as e', 'e.id', 'l.entry_id')
     .select(
       'l.account_id as accountId',
-      conn.raw('COALESCE(SUM(l.debit_xof), 0) as debitTotal'),
-      conn.raw('COALESCE(SUM(l.credit_xof), 0) as creditTotal'),
+      trx.raw('COALESCE(SUM(l.debit_xof), 0) as debitTotal'),
+      trx.raw('COALESCE(SUM(l.credit_xof), 0) as creditTotal'),
     )
     .where('l.restaurant_id', rid);
   if (startDate) aggQb.andWhere('e.entry_date', '>=', startDate);
@@ -1491,7 +1491,7 @@ export async function getAccountingWorkspace(
   let ledger: AccountingLedgerMovement[] = [];
   if (requestedAccountId && accountById.has(requestedAccountId)) {
     const selectedAcc = accountById.get(requestedAccountId)!;
-    const ledgerQb = conn('accounting_entry_lines as l')
+    const ledgerQb = trx('accounting_entry_lines as l')
       .join('accounting_entries as e', 'e.id', 'l.entry_id')
       .select(
         'e.id as entryId',
@@ -1604,6 +1604,7 @@ export async function getAccountingWorkspace(
     ledger,
     incomeStatement,
   };
+  });
 }
 
 export async function createAccountingAccount(
