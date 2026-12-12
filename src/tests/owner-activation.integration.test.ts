@@ -113,7 +113,7 @@ test(
       const superadminPassword = 'Owner-Activation-Admin-2026!';
       const superadminId = id('usr');
       const timestamp = now();
-      await runWithBypassRls(() => withTransaction(async (trx) => {
+      await withTransaction(async (trx) => {
         await trx('plans').insert({
           id: id('plan'), code: 'OWNER_ACTIVATION_TEST', name: 'Owner Activation Test',
           tagline: '', price_monthly_xof: 1000, price_yearly_xof: 10000,
@@ -121,6 +121,8 @@ test(
           is_demo_pricing: 1, is_featured: 0, features_json: '[]', active: 1,
           created_at: timestamp,
         });
+      }, adminDb);
+      await runWithBypassRls(() => withTransaction(async (trx) => {
         await trx('users').insert({
           id: superadminId, tenant_id: null, email: superadminEmail,
           password_hash: bcrypt.hashSync(superadminPassword, 10),
