@@ -1,4 +1,4 @@
-import { generateId, getKnex } from '../../db.ts';
+import { generateId } from '../../db.ts';
 import { withTransaction } from '../../knex.ts';
 import {
   createOrderTrackingToken,
