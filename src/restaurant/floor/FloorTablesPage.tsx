@@ -26,7 +26,7 @@ import { LoadErrorBanner } from '../../components/LoadErrorBanner';
 import { DownloadAppButton } from '../../components/MobilePwaInstallPrompt';
 import { QrCodesPanel } from '../qr/QrCodesPage';
 import { formatFcfa, getRoleLabel } from '../../utils/format';
-import type { DiningTable } from '../../types';
+import type { DiningTable, Restaurant } from '../../types';
 
 interface RestaurantSpace { id: string; name: string; description: string; sortOrder: number; active: boolean; }
 
@@ -66,6 +66,7 @@ export function FloorTablesPage() {
   };
 
   const [tables, setTables] = useState<DiningTable[]>([]);
+  const [restaurantProfile, setRestaurantProfile] = useState<Restaurant | null>(null);
   const [spaces, setSpaces] = useState<RestaurantSpace[]>([]);
   const [newSpaceName, setNewSpaceName] = useState('');
   const [editingSpace, setEditingSpace] = useState<{ id: string; name: string } | null>(null);
@@ -117,12 +118,14 @@ export function FloorTablesPage() {
         return { directory: [] as StaffDirectoryItem[] };
       }),
       apiFetch<{ spaces: RestaurantSpace[] }>('/api/restaurant/spaces'),
+      apiFetch<{ restaurant: Restaurant }>('/api/restaurant/settings').catch(() => null),
     ])
-      .then(([res, staffRes, spacesRes]) => {
+      .then(([res, staffRes, spacesRes, settingsRes]) => {
         setTables(res.tables);
         setUnassignedQrCodes(res.unassignedQrCodes || []);
         setStaffDirectory(staffRes.directory || []);
         setSpaces(spacesRes.spaces || []);
+        if (settingsRes?.restaurant) setRestaurantProfile(settingsRes.restaurant);
         if (spacesRes.spaces?.length) {
           setForm((prev) => prev.spaceId ? prev : ({ ...prev, spaceId: spacesRes.spaces[0].id, zone: spacesRes.spaces[0].name }));
         }
@@ -494,6 +497,7 @@ export function FloorTablesPage() {
         ) : activeTab === 'qr' && canReadQr ? (
           <QrCodesPanel
             tables={tables}
+            restaurant={restaurantProfile}
             unassignedQrCodes={unassignedQrCodes}
             onReload={load}
             canManageQr={canManageQr}
