@@ -268,6 +268,10 @@ test.describe('Resto’MAX End-to-End Browser Journeys', () => {
     await expect(page.getByTestId('mobile-nav-order')).toBeVisible();
     await expect(page.getByTestId('mobile-nav-alerts')).toBeVisible();
     await expect(page.getByTestId('mobile-nav-pay')).toHaveCount(0);
+
+    await page.goto('/app/pos');
+    await expect(page.getByRole('button', { name: /Envoyer en cuisine/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Encaisser|Envoyer et payer/i })).toHaveCount(0);
   });
 
   test('6. Cashier login opens POS and the payment-first mobile workspace', async ({
