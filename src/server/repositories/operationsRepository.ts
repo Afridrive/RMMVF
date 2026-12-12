@@ -442,7 +442,7 @@ export class OperationsRepository extends BaseRepository {
         conn.raw('COUNT(*) as cnt'),
       )
       .where('restaurant_id', rid)
-      .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])) as Array<{
+      .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])) as unknown as Array<{
       total: number | string;
       cnt: number | string;
     }>;
