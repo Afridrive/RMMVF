@@ -541,6 +541,16 @@ export class AuthRepository extends BaseRepository {
       | undefined;
   }
 
+  async findOwnerActivationTokenForUpdate(tokenHash: string, trx: Knex | Knex.Transaction) {
+    return (await this.kx(trx)('auth_tokens')
+      .select('id', 'user_id', 'email', 'expires_at', 'used_at')
+      .where({ token_hash: tokenHash, token_type: 'OWNER_ACTIVATION' })
+      .forUpdate()
+      .first()) as
+      | { id: string; user_id: string; email: string; expires_at: string; used_at: string | null }
+      | undefined;
+  }
+
   async markAuthTokenUsed(id: string, trx?: Knex | Knex.Transaction) {
     await this.kx(trx)('auth_tokens')
       .where('id', id)
