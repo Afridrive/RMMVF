@@ -296,6 +296,67 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
     };
   }
 
+  async resendOwnerActivation(auth: AuthContext, restaurantId: string, baseUrl?: string) {
+    const owner = await superadminRepository.findPendingOwnerActivation(restaurantId);
+    if (!owner) throw new AppError(404, 'Aucune invitation propriétaire en attente.');
+    if (owner.userStatus !== 'ACTIVE' || !owner.activationPending || owner.memberStatus !== 'PENDING') {
+      throw new AppError(409, 'Le compte propriétaire n’est pas en attente d’activation.');
+    }
+    if (owner.restaurantDeletedAt || owner.restaurantStatus === 'DELETED') {
+      throw new AppError(409, 'Le restaurant a été supprimé.');
+    }
+    if (owner.restaurantStatus !== 'ACTIVE') {
+      throw new AppError(409, 'Le restaurant doit être actif pour renvoyer l’invitation.');
+    }
+
+    const code = generateSecureTokenCode();
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    await withTransaction(async (trx) => {
+      await authRepository.invalidateUnusedAuthTokens(owner.userId, 'OWNER_ACTIVATION', trx);
+      await authRepository.createAuthToken({
+        userId: owner.userId,
+        email: owner.email,
+        tokenHash: hashAuthToken(code),
+        tokenType: 'OWNER_ACTIVATION',
+        expiresAt,
+      }, trx);
+      await recordAudit(trx, {
+        actorUserId: auth.userId,
+        actorEmail: auth.email,
+        actorRole: 'SUPER_ADMIN',
+        restaurantId,
+        action: 'OWNER_ACTIVATION_INVITATION_RESENT',
+        targetType: 'USER',
+        targetId: owner.userId,
+        details: 'Nouvelle invitation propriétaire émise; anciens jetons invalidés.',
+      });
+    });
+
+    const cleanBase = (baseUrl || process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const smtpConfig = await resolvePlatformSmtpConfig();
+    const payload = {
+      to: owner.email,
+      fullName: owner.fullName,
+      type: 'OWNER_ACTIVATION' as const,
+      actionUrl: `${cleanBase}/activation-proprietaire?token=${encodeURIComponent(code)}`,
+      tokenCode: code,
+      restaurantName: owner.restaurantName,
+      smtpConfig,
+    };
+    const emailResult = await sendAuthTransactionalEmail(payload);
+    if (emailResult.status === 'FAILED' || emailResult.status === 'QUEUED_NO_SMTP') {
+      await enqueueFailedEmail({
+        restaurantId,
+        jobType: 'AUTH_TRANSACTIONAL',
+        recipientEmail: owner.email,
+        subject: '[Resto’MAX] Activez votre compte propriétaire',
+        payload,
+        errorMessage: emailResult.errorMessage || 'SMTP indisponible; invitation mise en attente.',
+      });
+    }
+    return { ok: true, ownerActivation: 'PENDING', invitationExpiresAt: expiresAt, emailStatus: emailResult.status };
+  }
+
   async updateRestaurantStatus(
     auth: AuthContext,
     rid: string,
