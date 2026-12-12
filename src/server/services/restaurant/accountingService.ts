@@ -1772,6 +1772,7 @@ export async function reverseAccountingEntry(
     const original = (await trx('accounting_entries')
       .select('*')
       .where({ id: entryId, restaurant_id: rid })
+      .forUpdate()
       .first()) as Record<string, unknown> | undefined;
     if (!original) {
       throw new AppError(404, 'Écriture comptable introuvable.');
