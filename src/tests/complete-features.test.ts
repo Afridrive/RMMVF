@@ -1730,6 +1730,20 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   assert.equal(cashRefundJournal!.totalCreditXof, secondHalf);
   assert.ok(waveRefundJournal!.lines.some((line) => line.accountCode === '531' && line.creditXof === 1500));
   assert.ok(cashRefundJournal!.lines.some((line) => line.accountCode === '571' && line.creditXof === secondHalf));
+  const orderTaxRow = await getKnex()('orders')
+    .select('tax_xof')
+    .where({ id: ordId })
+    .first() as { tax_xof: number } | undefined;
+  const expectedTaxReversal = Math.round(
+    (1500 + secondHalf) * Number(orderTaxRow?.tax_xof || 0) / ordTotal,
+  );
+  const actualTaxReversal = refundJournals.reduce(
+    (sum, journal) => sum + journal.lines
+      .filter((line) => line.accountCode === '4431')
+      .reduce((lineSum, line) => lineSum + line.debitXof, 0),
+    0,
+  );
+  assert.equal(actualTaxReversal, expectedTaxReversal, 'Refund journals must reverse the proportional VAT collected');
   const afterRefundDebit = (accountingAfterRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
     .reduce((sum, row) => sum + row.debitTotalXof, 0);
   const afterRefundCredit = (accountingAfterRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
