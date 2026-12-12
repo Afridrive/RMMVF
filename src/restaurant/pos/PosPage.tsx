@@ -43,6 +43,7 @@ import type {
   PaymentMethod,
   RegisterDailySummary,
   RegisterGlobalSummary,
+  Restaurant,
 } from '../../types';
 
 export function PosPage() {
@@ -56,6 +57,8 @@ export function PosPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [combos, setCombos] = useState<MenuCombo[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
+  const [restaurantProfile, setRestaurantProfile] = useState<Restaurant | null>(null);
+  const [receiptPaperWidth, setReceiptPaperWidth] = useState<'58mm' | '80mm'>('80mm');
   const [openOrders, setOpenOrders] = useState<Order[]>([]);
   const [customersList, setCustomersList] = useState<CustomerProfile[]>([]);
   const [registerOpen, setRegisterOpen] = useState<boolean | null>(null);
@@ -143,6 +146,7 @@ export function PosPage() {
             () => ({ customers: [] as CustomerProfile[] }),
           )
         : Promise.resolve({ customers: [] as CustomerProfile[] }),
+      apiFetch<{ restaurant: Restaurant }>('/api/restaurant/settings').catch(() => null),
     ]);
 
     const availableItems = m.items.filter((i) => i.available);
@@ -155,6 +159,10 @@ export function PosPage() {
     setItems(availableItems);
     setCombos((cRes.combos || m.combos || []).filter((c) => c.active));
     setTables(tRes.tables);
+    if (settingsRes?.restaurant) {
+      setRestaurantProfile(settingsRes.restaurant);
+      setReceiptPaperWidth(settingsRes.restaurant.printerSettings?.paperWidth || '80mm');
+    }
     setOpenOrders(activeOrders);
     setCustomersList(custRes.customers || []);
     if (regRes) {
@@ -1267,6 +1275,8 @@ export function PosPage() {
         busy={busy}
         onPayOrder={() => void handlePayOrder()}
         receipt={receipt}
+        restaurant={restaurantProfile}
+        receiptPaperWidth={receiptPaperWidth}
         onCloseReceipt={() => {
           setReceipt(null);
           setWaLink(null);
