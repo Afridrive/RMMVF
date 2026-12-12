@@ -365,6 +365,7 @@ export async function sendAuthTransactionalEmail(params: {
     | 'PASSWORD_RESET'
     | 'EMAIL_VERIFY'
     | 'STAFF_INVITE'
+    | 'OWNER_ACTIVATION'
     | 'SUPERADMIN_BOOTSTRAP';
   actionUrl: string;
   tokenCode: string;
@@ -388,6 +389,7 @@ export async function sendAuthTransactionalEmail(params: {
 
   const isReset = params.type === 'PASSWORD_RESET';
   const isStaffInvite = params.type === 'STAFF_INVITE';
+  const isOwnerActivation = params.type === 'OWNER_ACTIVATION';
   const isSuperAdminBootstrap = params.type === 'SUPERADMIN_BOOTSTRAP';
 
   const safeRestaurant = escapeHtmlText(params.restaurantName || 'Resto’MAX');
@@ -397,9 +399,11 @@ export async function sendAuthTransactionalEmail(params: {
     ? '[Resto’MAX] Réinitialisation de votre mot de passe'
     : isSuperAdminBootstrap
       ? '[Resto’MAX] Activation de votre compte Super-admin'
-      : isStaffInvite
-        ? `[Resto’MAX] Invitation à activer votre accès — ${params.restaurantName || 'Équipe'}`
-        : '[Resto’MAX] Vérifiez votre adresse e-mail';
+      : isOwnerActivation
+        ? `[Resto’MAX] Activez votre compte propriétaire — ${params.restaurantName || 'Restaurant'}`
+        : isStaffInvite
+          ? `[Resto’MAX] Invitation à activer votre accès — ${params.restaurantName || 'Équipe'}`
+          : '[Resto’MAX] Vérifiez votre adresse e-mail';
 
   const safeName = escapeHtmlText(params.fullName || 'Collaborateur');
   const safeUrl = escapeHtmlText(params.actionUrl);
