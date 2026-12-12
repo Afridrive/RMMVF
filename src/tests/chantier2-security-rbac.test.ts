@@ -556,7 +556,7 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
 
     const managerCannotCreateManager = await request(app)
       .post('/api/restaurant/staff')
-      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
       .send({
         fullName: 'Forbidden Manager',
         email: 'forbidden.manager@abidjan.ci',
@@ -568,24 +568,24 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
 
     const managerCannotEditOwner = await request(app)
       .patch(`/api/restaurant/staff/${ownerMember.id}`)
-      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
       .send({ fullName: 'Modified Owner' });
     assert.equal(managerCannotEditOwner.status, 403);
 
     const managerCannotEditManager = await request(app)
       .patch(`/api/restaurant/staff/${financeReaderRes.body.id}`)
-      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
       .send({ fullName: 'Modified Manager' });
     assert.equal(managerCannotEditManager.status, 403);
 
     const managerCannotDeleteManager = await request(app)
       .delete(`/api/restaurant/staff/${financeReaderRes.body.id}`)
-      .set('Authorization', `Bearer ${opsManagerToken}`);
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`);
     assert.equal(managerCannotDeleteManager.status, 403);
 
     const managerCannotPromoteWaiter = await request(app)
       .patch(`/api/restaurant/staff/${waiterRes.body.id}`)
-      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
       .send({ role: 'MANAGER' });
     assert.equal(managerCannotPromoteWaiter.status, 403);
 
