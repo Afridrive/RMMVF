@@ -116,18 +116,18 @@ export async function lookupPublicLoyaltyByQr(
     'Trop de vérifications fidélité en peu de temps. Veuillez patienter un instant.',
   );
 
-  const qrRow = await publicRepository.findQrContextByToken(token);
+  const qrRow = await withTransaction((trx) => publicRepository.findQrContextByToken(token, trx));
   if (!qrRow || qrRow.qr_status !== 'ACTIVE') {
     throw new AppError(404, 'QR code introuvable ou révoqué.');
   }
   if (!qrRow.table_id) {
     throw new AppError(409, 'QR code non encore affecté à une table.');
   }
-  const info = await resolveLoyaltyForPhone(
-    getKnex(),
+  const info = await withTransaction((trx) => resolveLoyaltyForPhone(
+    trx,
     String(qrRow.restaurant_id),
     phone,
-  );
+  ));
   if (!info) {
     throw new AppError(400, 'Numéro de téléphone invalide.');
   }
@@ -803,7 +803,7 @@ export async function payQrOrder(
     throw new AppError(400, 'Moyen de paiement mobile, carte ou espèces invalide.');
   }
 
-  const order = await publicRepository.findOrderForQrPayment(token, orderId);
+  const order = await withTransaction((trx) => publicRepository.findOrderForQrPayment(token, orderId, trx));
   if (!order) {
     throw new AppError(404, 'Commande introuvable pour cette table.');
   }
@@ -1243,13 +1243,13 @@ export async function callWaiterOrBill(
   const tableId = String(qrRow.table_id);
   const tableLabel = String(qrRow.table_label);
 
-  const call = await publicRepository.createTableCall({
+  const call = await withTransaction((trx) => publicRepository.createTableCall({
     restaurantId,
     tableId,
     tableLabel,
     callType,
     note,
-  });
+  }, trx));
 
   broadcastRestaurantEvent(restaurantId, 'table:call', { call });
   await notifyTableAssignedWaiter({
