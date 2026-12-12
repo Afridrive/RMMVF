@@ -80,7 +80,6 @@ export const ROLE_PERMISSION_CEILING: Record<Role, Permission[]> = {
     'orders:read',
     'orders:write',
     'pos:use',
-    'pos:pay',
     'floor:read',
     'floor:write',
     'menu:read',
