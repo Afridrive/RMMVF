@@ -314,14 +314,17 @@ test(
 
       await t.test('11. Resending an owner invitation rotates the token without exposing it', async () => {
         const pending = await fixture();
-        const response = await request(`/api/superadmin/restaurants/${pending.restaurantId}/resend-owner-invitation`, {
-          method: 'POST',
-          token: adminToken,
-        });
+        const resendPath = `/api/superadmin/restaurants/${pending.restaurantId}/resend-owner-invitation`;
+        const [response, concurrentResponse] = await Promise.all([
+          request(resendPath, { method: 'POST', token: adminToken }),
+          request(resendPath, { method: 'POST', token: adminToken }),
+        ]);
         assert.equal(response.status, 200);
+        assert.equal(concurrentResponse.status, 200);
         assert.equal(response.data.ownerActivation, 'PENDING');
         for (const forbidden of ['password', 'tempPassword', 'token', 'tokenCode', 'previewActivationToken']) {
           assert.equal(Object.hasOwn(response.data, forbidden), false, `Resend response leaked ${forbidden}`);
+          assert.equal(Object.hasOwn(concurrentResponse.data, forbidden), false, `Concurrent resend response leaked ${forbidden}`);
         }
         const oldValidation = await request(`/api/auth/owner-activation/validate?token=${encodeURIComponent(pending.rawToken)}`);
         assert.equal(oldValidation.data.valid, false);
@@ -329,8 +332,8 @@ test(
         const rows = await runWithBypassRls(() => withTransaction((trx) => trx('auth_tokens')
           .where({ user_id: pending.userId, token_type: 'OWNER_ACTIVATION' })
           .select('used_at', 'expires_at'), runtimeDb));
-        assert.equal(rows.length, 2);
-        assert.equal(rows.filter((row) => row.used_at).length, 1);
+        assert.equal(rows.length, 3);
+        assert.equal(rows.filter((row) => row.used_at).length, 2);
         assert.equal(rows.filter((row) => !row.used_at).length, 1);
         const activeToken = rows.find((row) => !row.used_at)!;
         const duration = new Date(activeToken.expires_at).getTime() - Date.now();
