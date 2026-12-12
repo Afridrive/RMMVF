@@ -38,6 +38,7 @@ interface PosShortcutsAndRevenueProps {
   pendingCount: number;
   failedCount: number;
   syncing: boolean;
+  canEncash?: boolean;
   onNewCustomerShortcut: () => void;
   onCancelShortcut: () => void;
   onOpenRegisterModal: (tab: 'session' | 'calendar') => void;
@@ -56,6 +57,7 @@ export function PosRegisterPanel({
   pendingCount,
   failedCount,
   syncing,
+  canEncash = true,
   onNewCustomerShortcut,
   onCancelShortcut,
   onOpenRegisterModal,
@@ -84,12 +86,14 @@ export function PosRegisterPanel({
           </kbd>
           <span>{t('pos.shortcutNewClient')}</span>
         </button>
+        {canEncash && (
         <span className="inline-flex items-center gap-1.5">
           <kbd className="px-1.5 py-0.5 rounded bg-[var(--rm-surface-muted)] border border-[var(--rm-border)] font-mono text-[11px] font-bold text-[var(--rm-ink)]">
             F2
           </kbd>
           <span>{t('pos.shortcutValidate')}</span>
         </span>
+        )}
         <button
           type="button"
           onClick={onCancelShortcut}
