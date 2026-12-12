@@ -305,57 +305,73 @@ export class OperationsRepository extends BaseRepository {
     trx?: Knex | Knex.Transaction,
   ) {
     const conn = this.kx(trx);
+    // Collections belong to the session in which the payment was recorded.
+    // Refunds belong to the session in which the refund actually occurred.
     const payRows = (await conn('payments')
       .select(
         'method',
-        'status',
         conn.raw('COALESCE(SUM(amount_xof), 0) as total'),
-        conn.raw('COALESCE(SUM(refunded_amount_xof), 0) as refunded_total'),
       )
       .where('restaurant_id', rid)
+      .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
       .andWhere('created_at', '>=', sinceIso)
-      .groupBy('method', 'status')) as Array<{
+      .groupBy('method')) as Array<{
       method: string;
-      status: string;
       total: number | string;
-      refunded_total: number | string;
     }>;
 
     let cashSales = 0;
     let mobileSales = 0;
     let cardSales = 0;
-    let cashRefunds = 0;
-    let totalRefunds = 0;
-
     for (const row of payRows) {
-      const amt = Number(row.total || 0);
-      const refundedAmt = Number(row.refunded_total || 0);
-      if (row.status === 'REFUNDED') {
-        totalRefunds += amt;
-        if (row.method === 'CASH') cashRefunds += amt;
-        continue;
-      }
-      if (row.status !== 'PAID' && row.status !== 'PARTIALLY_REFUNDED') continue;
-      if (row.status === 'PARTIALLY_REFUNDED') {
-        totalRefunds += refundedAmt;
-        if (row.method === 'CASH') cashRefunds += refundedAmt;
-      }
-      if (row.method === 'CASH') cashSales += amt;
-      else if (row.method === 'CARD') cardSales += amt;
-      else mobileSales += amt;
+      const amount = Number(row.total || 0);
+      if (row.method === 'CASH') cashSales += amount;
+      else if (row.method === 'CARD') cardSales += amount;
+      else mobileSales += amount;
     }
 
-    const ordersRow = (await conn('orders')
+    const refundRows = (await conn('payment_refunds as pr')
+      .join('payments as p', function () {
+        this.on('p.id', '=', 'pr.payment_id').andOn(
+          'p.restaurant_id',
+          '=',
+          'pr.restaurant_id',
+        );
+      })
+      .select(
+        'p.method',
+        conn.raw('COALESCE(SUM(pr.amount_xof), 0) as total'),
+      )
+      .where('pr.restaurant_id', rid)
+      .andWhere('pr.created_at', '>=', sinceIso)
+      .groupBy('p.method')) as Array<{
+      method: string;
+      total: number | string;
+    }>;
+
+    let cashRefunds = 0;
+    let mobileRefunds = 0;
+    let cardRefunds = 0;
+    let totalRefunds = 0;
+    for (const row of refundRows) {
+      const amount = Number(row.total || 0);
+      totalRefunds += amount;
+      if (row.method === 'CASH') cashRefunds += amount;
+      else if (row.method === 'CARD') cardRefunds += amount;
+      else mobileRefunds += amount;
+    }
+
+    const ordersRow = await conn('orders')
       .where('restaurant_id', rid)
       .andWhere('created_at', '>=', sinceIso)
       .andWhereNot('status', 'CANCELLED')
       .count<{ c: string | number }>('* as c')
-      .first());
+      .first();
 
     return {
       expectedCashXof: openingFloatXof + cashSales - cashRefunds,
-      expectedMobileXof: mobileSales,
-      expectedCardXof: cardSales,
+      expectedMobileXof: mobileSales - mobileRefunds,
+      expectedCardXof: cardSales - cardRefunds,
       totalSalesXof: cashSales + mobileSales + cardSales,
       refundsXof: totalRefunds,
       ordersCount: Number(ordersRow?.c || 0),
@@ -377,43 +393,36 @@ export class OperationsRepository extends BaseRepository {
     const dailyPayRows = (await conn('payments')
       .select(
         'method',
-        'status',
         conn.raw('COALESCE(SUM(amount_xof), 0) as total'),
-        conn.raw('COALESCE(SUM(refunded_amount_xof), 0) as refunded_total'),
         conn.raw('COUNT(*) as cnt'),
       )
       .where('restaurant_id', rid)
+      .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
       .whereRaw('substr(created_at, 1, 10) = ?', [todayDate])
-      .groupBy('method', 'status')) as Array<{
+      .groupBy('method')) as Array<{
       method: string;
-      status: string;
       total: number | string;
-      refunded_total: number | string;
       cnt: number | string;
     }>;
 
     let dailyCash = 0;
     let dailyMobile = 0;
     let dailyCard = 0;
-    let dailyRefunds = 0;
     let dailyPaymentsCount = 0;
-
     for (const row of dailyPayRows) {
-      const amt = Number(row.total || 0);
-      const refundedAmt = Number(row.refunded_total || 0);
-      if (row.status === 'REFUNDED') {
-        dailyRefunds += amt;
-        continue;
-      }
-      if (row.status !== 'PAID' && row.status !== 'PARTIALLY_REFUNDED') continue;
-      if (row.status === 'PARTIALLY_REFUNDED') {
-        dailyRefunds += refundedAmt;
-      }
+      const amount = Number(row.total || 0);
       dailyPaymentsCount += Number(row.cnt || 0);
-      if (row.method === 'CASH') dailyCash += amt;
-      else if (row.method === 'CARD') dailyCard += amt;
-      else dailyMobile += amt;
+      if (row.method === 'CASH') dailyCash += amount;
+      else if (row.method === 'CARD') dailyCard += amount;
+      else dailyMobile += amount;
     }
+
+    const dailyRefundRow = await conn('payment_refunds')
+      .where('restaurant_id', rid)
+      .whereRaw('substr(created_at, 1, 10) = ?', [todayDate])
+      .sum({ total: 'amount_xof' })
+      .first() as { total: number | string | null } | undefined;
+    const dailyRefunds = Number(dailyRefundRow?.total || 0);
 
     const dailyOrdersRow = (await conn('orders')
       .select(
@@ -429,33 +438,28 @@ export class OperationsRepository extends BaseRepository {
 
     const globalPayRows = (await conn('payments')
       .select(
-        'status',
         conn.raw('COALESCE(SUM(amount_xof), 0) as total'),
-        conn.raw('COALESCE(SUM(refunded_amount_xof), 0) as refunded_total'),
         conn.raw('COUNT(*) as cnt'),
       )
       .where('restaurant_id', rid)
-      .groupBy('status')) as Array<{
-      status: string;
+      .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])) as Array<{
       total: number | string;
-      refunded_total: number | string;
       cnt: number | string;
     }>;
 
-    let globalCollected = 0;
-    let globalRefunds = 0;
-    let globalPaymentsCount = 0;
-    for (const row of globalPayRows) {
-      if (row.status === 'PAID' || row.status === 'PARTIALLY_REFUNDED') {
-        globalCollected += Number(row.total || 0);
-        if (row.status === 'PARTIALLY_REFUNDED') {
-          globalRefunds += Number(row.refunded_total || 0);
-        }
-        globalPaymentsCount += Number(row.cnt || 0);
-      } else if (row.status === 'REFUNDED') {
-        globalRefunds += Number(row.total || 0);
-      }
-    }
+    const globalCollected = globalPayRows.reduce(
+      (sum, row) => sum + Number(row.total || 0),
+      0,
+    );
+    const globalPaymentsCount = globalPayRows.reduce(
+      (sum, row) => sum + Number(row.cnt || 0),
+      0,
+    );
+    const globalRefundRow = await conn('payment_refunds')
+      .where('restaurant_id', rid)
+      .sum({ total: 'amount_xof' })
+      .first() as { total: number | string | null } | undefined;
+    const globalRefunds = Number(globalRefundRow?.total || 0);
 
     const globalOrdersRow = (await conn('orders')
       .select(
