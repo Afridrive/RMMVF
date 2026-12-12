@@ -199,6 +199,9 @@ export class SuperadminRepository extends BaseRepository {
           `(SELECT u.email FROM restaurant_members rm JOIN users u ON u.id = rm.user_id WHERE rm.restaurant_id = r.id AND rm.role = 'OWNER' LIMIT 1) as "ownerEmail"`,
         ),
         conn.raw(
+          `(SELECT CASE WHEN u.activation_pending = 1 OR rm.status = 'PENDING' THEN 'PENDING' WHEN rm.status = 'ACTIVE' THEN 'ACTIVE' ELSE rm.status END FROM restaurant_members rm JOIN users u ON u.id = rm.user_id WHERE rm.restaurant_id = r.id AND rm.role = 'OWNER' LIMIT 1) as "ownerActivationStatus"`,
+        ),
+        conn.raw(
           `(SELECT COUNT(*) FROM orders o WHERE o.restaurant_id = r.id) as "ordersCount"`,
         ),
         conn.raw(
