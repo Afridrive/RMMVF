@@ -69,10 +69,12 @@
   .qr-print-document { display: none !important; }
 }
 
+@page qr-tent { size: A6 portrait; margin: 0; }
+@page pos-receipt { size: 80mm auto; margin: 0; }
+
 @media print {
-  @page { size: A6 portrait; margin: 0; }
   html, body, #root {
-    width: 105mm !important; margin: 0 !important; padding: 0 !important;
+    width: auto !important; margin: 0 !important; padding: 0 !important;
     background: #fff !important; print-color-adjust: exact; -webkit-print-color-adjust: exact;
   }
   body * { visibility: hidden !important; }
@@ -80,6 +82,7 @@
   .qr-print-document { display: block !important; position: absolute; inset: 0 auto auto 0; width: 105mm; }
   .no-print { display: none !important; }
   .qr-tent-page {
+    page: qr-tent;
     width: 105mm; height: 148mm; box-sizing: border-box; page-break-after: always;
     break-after: page; overflow: hidden; background: #fff;
   }
