@@ -386,6 +386,7 @@ export async function autoPostOperationalSourceInTx(
       | 'B2B_INVOICE'
       | 'B2B_PAYMENT';
     sourceId: string;
+    force?: boolean;
   },
   trx: Knex | Knex.Transaction,
 ): Promise<boolean> {
@@ -396,7 +397,7 @@ export async function autoPostOperationalSourceInTx(
     .select('auto_accounting_sync')
     .where('id', rid)
     .first()) as { auto_accounting_sync?: number | null } | undefined;
-  if (Number(restRow?.auto_accounting_sync ?? 1) === 0) {
+  if (Number(restRow?.auto_accounting_sync ?? 1) === 0 && !params.force) {
     return false;
   }
 
@@ -1025,7 +1026,7 @@ export async function syncOperationsToAccounting(auth: AuthContext) {
       const amount = Math.max(0, Math.round(Number(rf.amount_xof || 0)));
       if (amount <= 0 || postedKeys.has(`REFUND::${id}`)) continue;
       const posted = await autoPostOperationalSourceInTx(
-        { rid, actorUserId: auth.userId, sourceType: 'REFUND', sourceId: id },
+        { rid, actorUserId: auth.userId, sourceType: 'REFUND', sourceId: id, force: true },
         trx,
       );
       if (posted) {
