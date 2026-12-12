@@ -527,6 +527,11 @@ restaurantRouter.get(
 
 // 10. SETTINGS, SAAS SUBSCRIPTION PORTAL, WHATSAPP & SUPPORT TICKETS
 restaurantRouter.get(
+  '/brand',
+  requirePermission('pos:use'),
+  restaurantController.getBrand,
+);
+restaurantRouter.get(
   '/settings',
   requirePermission('settings:read'),
   restaurantController.getSettings,
