@@ -32,12 +32,14 @@ export function insertEscPosRasterLogo(
     logo.widthBytes & 0xff, (logo.widthBytes >> 8) & 0xff,
     logo.height & 0xff, (logo.height >> 8) & 0xff,
   ]);
+  const insertionOffset =
+    document[2] === 0x1b && document[3] === 0x61 ? 5 : 2;
   const output = new Uint8Array(document.length + header.length + logo.data.length + 1);
-  output.set(document.subarray(0, 2), 0);
-  output.set(header, 2);
-  output.set(logo.data, 2 + header.length);
-  output[2 + header.length + logo.data.length] = 0x0a;
-  output.set(document.subarray(2), 2 + header.length + logo.data.length + 1);
+  output.set(document.subarray(0, insertionOffset), 0);
+  output.set(header, insertionOffset);
+  output.set(logo.data, insertionOffset + header.length);
+  output[insertionOffset + header.length + logo.data.length] = 0x0a;
+  output.set(document.subarray(insertionOffset), insertionOffset + header.length + logo.data.length + 1);
   return output;
 }
 
