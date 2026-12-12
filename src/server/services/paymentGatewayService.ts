@@ -897,7 +897,7 @@ export async function verifyWaveWebhookSignature(
     .map((part) => part.slice(3).trim().toLowerCase())
     .filter((signature) => /^[a-f0-9]{64}$/.test(signature));
 
-  if (!/^\\d{1,12}$/.test(timestampRaw) || signatures.length === 0) {
+  if (!/^\d{1,12}$/.test(timestampRaw) || signatures.length === 0) {
     return false;
   }
 
