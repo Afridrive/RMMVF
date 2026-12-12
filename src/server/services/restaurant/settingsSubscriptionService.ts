@@ -115,6 +115,20 @@ export async function getSettings(rid: string) {
   };
 }
 
+export async function getBrand(rid: string) {
+  const { resto } = await restaurantRepository.findRestaurantSettings(rid);
+  return {
+    restaurant: {
+      name: String(resto.name || ''),
+      logoUrl: String(resto.logoUrl || ''),
+      slogan: String(resto.slogan || ''),
+      phone: String(resto.phone || ''),
+      city: String(resto.city || ''),
+    },
+    paperWidth: parsePrinterSettings(resto.printerSettingsJson).paperWidth,
+  };
+}
+
 export async function getSubscriptionPortal(rid: string) {
   assertTenantId(rid);
   const portal = await restaurantRepository.findSubscriptionPortal(rid);
