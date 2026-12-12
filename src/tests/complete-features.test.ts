@@ -1661,15 +1661,39 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   assert.equal(refundMismatch.status, 409);
 
   // A full cash refund must remain a gross collection on the payment date
-  // and be recorded as an outflow on the later refund date.
+  // and be recorded as an outflow on the later refund date. Pause automatic
+  // accounting for this refund, then verify an explicit sync still backfills it.
+  const orderTenant = await getKnex()('orders')
+    .select('restaurant_id')
+    .where({ id: ordId })
+    .first() as { restaurant_id: string };
+  await getKnex()('restaurants')
+    .where({ id: orderTenant.restaurant_id })
+    .update({ auto_accounting_sync: 0 });
   const cashRefund = await req(`/api/restaurant/payments/${cashPayment.id}/refund`, {
     method: 'POST',
     token,
     body: { reason: 'Remboursement intégral cash différé', idempotencyKey: 'refund_cash_later_session_1' },
   });
+  await getKnex()('restaurants')
+    .where({ id: orderTenant.restaurant_id })
+    .update({ auto_accounting_sync: 1 });
   assert.equal(cashRefund.status, 200);
   assert.equal(cashRefund.data.refundAmountXof, secondHalf);
   assert.equal(cashRefund.data.status, 'REFUNDED');
+
+  const firstAccountingSync = await req('/api/restaurant/accounting/sync', {
+    method: 'POST',
+    token,
+  });
+  assert.equal(firstAccountingSync.status, 200);
+  assert.ok(Number(firstAccountingSync.data.postedCount) >= 1);
+  const secondAccountingSync = await req('/api/restaurant/accounting/sync', {
+    method: 'POST',
+    token,
+  });
+  assert.equal(secondAccountingSync.status, 200);
+  assert.equal(Number(secondAccountingSync.data.postedCount), 0);
 
   const afterRefundState = await req('/api/restaurant/pos/register', { token });
   assert.equal(afterRefundState.status, 200);
@@ -1749,19 +1773,6 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   const afterRefundCredit = (accountingAfterRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
     .reduce((sum, row) => sum + row.creditTotalXof, 0);
   assert.equal(afterRefundDebit, afterRefundCredit);
-
-  // Re-running the operational sync must not duplicate POS or refund journals.
-  const firstAccountingSync = await req('/api/restaurant/accounting/sync', {
-    method: 'POST',
-    token,
-  });
-  assert.equal(firstAccountingSync.status, 200);
-  const secondAccountingSync = await req('/api/restaurant/accounting/sync', {
-    method: 'POST',
-    token,
-  });
-  assert.equal(secondAccountingSync.status, 200);
-  assert.equal(Number(secondAccountingSync.data.postedCount), 0);
 
   const closeNextRegister = await req('/api/restaurant/pos/register/close', {
     method: 'POST',
