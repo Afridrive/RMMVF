@@ -302,6 +302,7 @@ interface PosOfflineQueueSectionProps {
   isOnline: boolean;
   syncing: boolean;
   onOpenPayModal: (ord: Order, due: number) => void;
+  canEncash?: boolean;
   onRetryOfflineEntry: (localId: string) => void;
   onDeleteOfflineEntry: (localId: string) => void;
 }
@@ -314,6 +315,7 @@ export function PosOfflineQueueSection({
   isOnline,
   syncing,
   onOpenPayModal,
+  canEncash = true,
   onRetryOfflineEntry,
   onDeleteOfflineEntry,
 }: PosOfflineQueueSectionProps) {
@@ -378,7 +380,7 @@ export function PosOfflineQueueSection({
             </div>
 
             <div className="flex items-center gap-2 pt-1">
-              {!ord.pendingPayment && ord.status !== 'FAILED' && (
+              {canEncash && !ord.pendingPayment && ord.status !== 'FAILED' && (
                 <button
                   type="button"
                   onClick={() =>
