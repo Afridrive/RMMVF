@@ -498,6 +498,26 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
     assert.equal(opsManagerLogin.status, 200);
     const opsManagerToken = opsManagerLogin.body.token as string;
 
+    const defaultManagerRes = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        fullName: 'Manager Default Rights',
+        email: 'manager.default@abidjan.ci',
+        password: 'DefaultManagerSecure#2026',
+        role: 'MANAGER',
+      });
+    assert.equal(defaultManagerRes.status, 201);
+    const defaultManagerLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.default@abidjan.ci', password: 'DefaultManagerSecure#2026' });
+    assert.equal(defaultManagerLogin.status, 200);
+    const defaultManagerRefund = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${defaultManagerLogin.body.token}`)
+      .send({ amountXof: 1000, reason: 'Default manager RBAC test' });
+    assert.equal(defaultManagerRefund.status, 403);
+
     const managerRefundDeniedByDefault = await request(app)
       .post('/api/restaurant/payments/payment-not-found/refund')
       .set('Authorization', `Bearer ${opsManagerToken}`)
