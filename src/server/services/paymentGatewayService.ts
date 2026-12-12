@@ -113,9 +113,17 @@ export function normalizePaymentProvider(raw?: string | null): PaymentGatewayPro
 }
 
 export function isPaymentSimulationAllowed(): boolean {
-  if (process.env.ALLOW_SIMULATED_PAYMENTS === 'true') {
-    return true;
-  }
+  const vercelEnvironment = process.env.VERCEL_ENV;
+  const isProductionRuntime =
+    vercelEnvironment === 'production' ||
+    (process.env.NODE_ENV === 'production' &&
+      vercelEnvironment !== 'preview' &&
+      vercelEnvironment !== 'development');
+
+  // A preview override may enable sandbox simulations, but production can never
+  // turn simulated payments back on through an environment variable.
+  if (isProductionRuntime) return false;
+  if (process.env.ALLOW_SIMULATED_PAYMENTS === 'true') return true;
   return process.env.NODE_ENV !== 'production' && !process.env.VERCEL;
 }
 
