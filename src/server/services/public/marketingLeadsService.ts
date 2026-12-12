@@ -1,4 +1,4 @@
-import { withTransaction } from '../../knex.ts';
+import { runWithBypassRls, withTransaction } from '../../knex.ts';
 import {
   createReservationTrackingToken,
   recordAudit,
@@ -27,7 +27,7 @@ import {
 import { assertRestaurantOpen, computeRequestFingerprint } from './shared.ts';
 
 export async function getActivePlans() {
-  const rows = await publicRepository.findActivePlans();
+  const rows = await runWithBypassRls(() => withTransaction((trx) => publicRepository.findActivePlans(trx)));
   return rows.map((r) => ({
     id: r.id,
     code: r.code,
@@ -56,7 +56,7 @@ export async function getPlatformSettings(): Promise<Record<string, string>> {
     'maintenance_mode',
     'platform_announcement',
   ]);
-  const rows = await publicRepository.findAllPlatformSettings();
+  const rows = await runWithBypassRls(() => withTransaction((trx) => publicRepository.findAllPlatformSettings(trx)));
   const settings: Record<string, string> = {};
   for (const row of rows) {
     if (allowedPublicKeys.has(row.key)) {
@@ -98,7 +98,7 @@ export async function submitContactLead(
     );
   }
 
-  const id = await publicRepository.createLead({
+  const id = await runWithBypassRls(() => withTransaction((trx) => publicRepository.createLead({
     leadType: 'CONTACT',
     fullName: fullName.trim(),
     email: email.trim().toLowerCase(),
@@ -106,7 +106,7 @@ export async function submitContactLead(
     restaurantName: String(restaurantName || '').trim(),
     city: String(city || '').trim(),
     message: message.trim(),
-  });
+  }, trx)));
 
   return {
     ok: true,
@@ -148,7 +148,7 @@ export async function submitDemoRequest(
     );
   }
 
-  const id = await publicRepository.createLead({
+  const id = await runWithBypassRls(() => withTransaction((trx) => publicRepository.createLead({
     leadType: 'DEMO_REQUEST',
     fullName: fullName.trim(),
     email: email.trim().toLowerCase(),
@@ -156,7 +156,7 @@ export async function submitDemoRequest(
     restaurantName: restaurantName.trim(),
     city: String(city || 'Abidjan').trim(),
     message: String(message || 'Demande de démonstration guidée').trim(),
-  });
+  }, trx)));
 
   return {
     ok: true,
@@ -166,11 +166,11 @@ export async function submitDemoRequest(
 }
 
 export async function listReservationRestaurants() {
-  return publicRepository.findPublicReservationRestaurants();
+  return runWithBypassRls(() => withTransaction((trx) => publicRepository.findPublicReservationRestaurants(trx)));
 }
 
 export async function listPublicStorefronts() {
-  const rows = await publicRepository.findPublicStorefronts();
+  const rows = await runWithBypassRls(() => withTransaction((trx) => publicRepository.findPublicStorefronts(trx)));
   return rows.map((r) => ({
     id: String(r.id),
     name: String(r.name),
