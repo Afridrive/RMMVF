@@ -443,6 +443,7 @@ export class SuperadminRepository extends BaseRepository {
       .where('rm.restaurant_id', restaurantId)
       .andWhere('rm.role', 'OWNER')
       .orderBy('rm.created_at', 'asc')
+      .forUpdate()
       .first()) as {
         userId: string; email: string; fullName: string; restaurantName: string;
         restaurantStatus: string; restaurantDeletedAt: string | null;
