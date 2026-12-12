@@ -194,7 +194,7 @@ test(
           },
         });
         assert.equal(response.status, 201);
-        for (const forbidden of ['password', 'tempPassword', 'token', 'previewResetToken', 'previewActivationToken']) {
+        for (const forbidden of ['password', 'tempPassword', 'token', 'tokenCode', 'previewResetToken', 'previewActivationToken']) {
           assert.equal(Object.hasOwn(response.data, forbidden), false, `Response leaked ${forbidden}`);
         }
       });
@@ -247,6 +247,8 @@ test(
         assert.equal(response.status, 200);
         assert.equal(response.data.activated, true);
         assert.equal(response.data.loginRequired, true);
+        assert.equal(Object.hasOwn(response.data, 'token'), false);
+        assert.equal(Object.hasOwn(response.data, 'session'), false);
         const owner = await runWithBypassRls(() => withTransaction((trx) => trx('users').where({ id: valid.userId }).first(
           'activation_pending', 'email_verified', 'activated_at', 'password_hash', 'status',
         ), runtimeDb));
