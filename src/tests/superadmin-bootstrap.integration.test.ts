@@ -26,7 +26,7 @@ const adminDatabaseUrl = process.env.ADMIN_DATABASE_URL || '';
 
 const BOOTSTRAP_EMAIL = 'pozytyf@gmail.com';
 const STATE_KEY = 'initial-superadmin';
-const TEST_USER_ID = `bootstrap_test_${randomUUID().replaceAll('-', '')}`;
+const TEST_USER_ID = 'bootstrap_test_initial_superadmin';
 
 function assertLocalTestDatabase(rawUrl: string, label: string): void {
   const parsed = new URL(rawUrl);
