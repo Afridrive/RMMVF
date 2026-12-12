@@ -125,6 +125,9 @@ export function resolveEffectivePermissions(
     }
     return Array.from(new Set(allowedCustom));
   }
+  if (role === 'MANAGER') {
+    return Array.from(base).filter((permission) => permission !== 'pos:refund');
+  }
   return Array.from(base);
 }
 
