@@ -428,6 +428,10 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
       .get('/api/restaurant/finance')
       .set('Authorization', `Bearer ${kitchenToken}`);
     assert.equal(kitchenCannotReadFinance.status, 403);
+    const kitchenCannotReadAccounting = await request(app)
+      .get('/api/restaurant/accounting')
+      .set('Authorization', `Bearer ${kitchenToken}`);
+    assert.equal(kitchenCannotReadAccounting.status, 403);
 
     // Finance read-only manager CAN read finance & B2B invoices (200), CANNOT mutate (403)
     assert.equal(
@@ -445,6 +449,31 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
           .set('Authorization', `Bearer ${readerToken}`)
       ).status,
       200,
+    );
+    assert.equal(
+      (
+        await request(app)
+          .get('/api/restaurant/accounting')
+          .set('Authorization', `Bearer ${readerToken}`)
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await request(app)
+          .post('/api/restaurant/accounting/entries')
+          .set('Authorization', `Bearer ${readerToken}`)
+          .send({
+            entryDate: new Date().toISOString().slice(0, 10),
+            journalCode: 'OD',
+            description: 'Écriture interdite en lecture seule',
+            lines: [
+              { accountId: 'account-a', debitXof: 1000, creditXof: 0 },
+              { accountId: 'account-b', debitXof: 0, creditXof: 1000 },
+            ],
+          })
+      ).status,
+      403,
     );
     assert.equal(
       (
