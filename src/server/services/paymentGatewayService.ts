@@ -392,7 +392,7 @@ async function createHostedCheckoutSession(params: {
     params.provider === 'WAVE'
       ? 'https://api.wave.com/v1'
       : resolveEndpointOrThrow(params.apiUrl);
-  const cleanBase = params.baseUrl.replace(/\\/+$/, '');
+  const cleanBase = params.baseUrl.replace(/\/+$/, '');
   const endpoint = `${cleanEndpoint}/checkout/sessions`;
   const targetReference =
     params.metadata.payment_id ||
