@@ -517,8 +517,8 @@ test.describe('Resto’MAX End-to-End Browser Journeys', () => {
     await page.goto('/activation-proprietaire?token=owner-e2e-token');
     await expect(page.getByRole('heading', { name: /Activez votre compte propriétaire/i })).toBeVisible();
     await expect(page.getByText('owner-e2e@restomax.invalid')).toBeVisible();
-    await page.locator('input[autocomplete="new-password"]').nth(0).fill('Owner-E2E-Personal-2026!');
-    await page.locator('input[autocomplete="new-password"]').nth(1).fill('Owner-E2E-Personal-2026!');
+    await page.getByLabel('Votre mot de passe personnel').fill('Owner-E2E-Personal-2026!');
+    await page.getByLabel('Confirmez le mot de passe').fill('Owner-E2E-Personal-2026!');
     await page.getByRole('button', { name: /Confirmer mon e-mail et activer mon compte/i }).click();
 
     await expect(page.getByRole('heading', { name: 'Compte activé' })).toBeVisible();
