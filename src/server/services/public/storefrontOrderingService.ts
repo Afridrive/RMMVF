@@ -58,6 +58,8 @@ export async function getStorefrontContext(slug: string) {
       id: restaurantId,
       name: String(resto.name),
       slug: String(resto.slug),
+      logoUrl: String(resto.logoUrl || ''),
+      slogan: String(resto.slogan || ''),
       city: String(resto.city || ''),
       address: String(resto.address || ''),
       phone: String(resto.phone || ''),
