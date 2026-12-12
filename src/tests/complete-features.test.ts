@@ -1660,13 +1660,24 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   });
   assert.equal(refundMismatch.status, 409);
 
+  // A full cash refund must remain a gross collection on the payment date
+  // and be recorded as an outflow on the later refund date.
+  const cashRefund = await req(`/api/restaurant/payments/${cashPayment.id}/refund`, {
+    method: 'POST',
+    token,
+    body: { reason: 'Remboursement intégral cash différé', idempotencyKey: 'refund_cash_later_session_1' },
+  });
+  assert.equal(cashRefund.status, 200);
+  assert.equal(cashRefund.data.refundAmountXof, secondHalf);
+  assert.equal(cashRefund.data.status, 'REFUNDED');
+
   const afterRefundState = await req('/api/restaurant/pos/register', { token });
   assert.equal(afterRefundState.status, 200);
-  assert.equal(Number(afterRefundState.data.liveTotals.expectedCashXof), 10000);
+  assert.equal(Number(afterRefundState.data.liveTotals.expectedCashXof), 10000 - secondHalf);
   assert.equal(Number(afterRefundState.data.liveTotals.expectedMobileXof), -1500);
   assert.equal(Number(afterRefundState.data.liveTotals.expectedCardXof), 0);
   assert.equal(Number(afterRefundState.data.liveTotals.totalSalesXof), 0);
-  assert.equal(Number(afterRefundState.data.liveTotals.refundsXof), 1500);
+  assert.equal(Number(afterRefundState.data.liveTotals.refundsXof), 1500 + secondHalf);
   assert.equal(
     Number(afterRefundState.data.dailySummary.collectedXof),
     Number(beforeRefundState.data.dailySummary.collectedXof),
@@ -1674,7 +1685,7 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   );
   assert.equal(
     Number(afterRefundState.data.dailySummary.refundsXof),
-    Number(beforeRefundState.data.dailySummary.refundsXof) + 1500,
+    Number(beforeRefundState.data.dailySummary.refundsXof) + 1500 + secondHalf,
     'A refund must be recognized on its actual posting date',
   );
   assert.equal(
@@ -1683,7 +1694,7 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   );
   assert.equal(
     Number(afterRefundState.data.globalSummary.refundsXof),
-    Number(beforeRefundState.data.globalSummary.refundsXof) + 1500,
+    Number(beforeRefundState.data.globalSummary.refundsXof) + 1500 + secondHalf,
   );
 
   const todayCalendar = await req(
@@ -1694,7 +1705,7 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   const todayCalendarDay = (todayCalendar.data.days as Array<{ date: string; refundsXof: number }>)
     .find((day) => day.date === regState.data.dailySummary.date);
   assert.ok(todayCalendarDay);
-  assert.equal(todayCalendarDay!.refundsXof, Number(beforeRefundState.data.dailySummary.refundsXof) + 1500);
+  assert.equal(todayCalendarDay!.refundsXof, Number(beforeRefundState.data.dailySummary.refundsXof) + 1500 + secondHalf);
 
   const priorDayCalendar = await req(
     `/api/restaurant/pos/register/calendar?month=${priorDay.slice(0, 7)}&day=${priorDay}`,
@@ -1707,14 +1718,18 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   );
 
   const accountingAfterRefund = await req('/api/restaurant/accounting', { token });
-  const refundJournal = (accountingAfterRefund.data.entries as Array<{
+  const refundJournals = (accountingAfterRefund.data.entries as Array<{
     sourceType: string; sourceId: string; totalDebitXof: number; totalCreditXof: number;
     lines: Array<{ accountCode: string; debitXof: number; creditXof: number }>;
-  }>).find((entry) => entry.sourceType === 'REFUND');
-  assert.ok(refundJournal);
-  assert.equal(refundJournal!.totalDebitXof, 1500);
-  assert.equal(refundJournal!.totalCreditXof, 1500);
-  assert.ok(refundJournal!.lines.some((line) => line.accountCode === '531' && line.creditXof === 1500));
+  }>).filter((entry) => entry.sourceType === 'REFUND');
+  const waveRefundJournal = refundJournals.find((entry) => entry.totalDebitXof === 1500);
+  const cashRefundJournal = refundJournals.find((entry) => entry.totalDebitXof === secondHalf);
+  assert.ok(waveRefundJournal);
+  assert.ok(cashRefundJournal);
+  assert.equal(waveRefundJournal!.totalCreditXof, 1500);
+  assert.equal(cashRefundJournal!.totalCreditXof, secondHalf);
+  assert.ok(waveRefundJournal!.lines.some((line) => line.accountCode === '531' && line.creditXof === 1500));
+  assert.ok(cashRefundJournal!.lines.some((line) => line.accountCode === '571' && line.creditXof === secondHalf));
   const afterRefundDebit = (accountingAfterRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
     .reduce((sum, row) => sum + row.debitTotalXof, 0);
   const afterRefundCredit = (accountingAfterRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
@@ -1724,11 +1739,13 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   const closeNextRegister = await req('/api/restaurant/pos/register/close', {
     method: 'POST',
     token,
-    body: { countedCashXof: 10000, countedMobileXof: 0, countedCardXof: 0, notes: 'Remboursement mobile rapproché' },
+    body: { countedCashXof: 10000 - secondHalf, countedMobileXof: 0, countedCardXof: 0, notes: 'Remboursements différés rapprochés' },
   });
   assert.equal(closeNextRegister.status, 200);
-  assert.equal(Number(closeNextRegister.data.report.refundsXof), 1500);
+  assert.equal(Number(closeNextRegister.data.report.refundsXof), 1500 + secondHalf);
+  assert.equal(Number(closeNextRegister.data.report.expectedCashXof), 10000 - secondHalf);
   assert.equal(Number(closeNextRegister.data.report.expectedMobileXof), -1500);
+  assert.equal(Number(closeNextRegister.data.report.varianceXof), 1500);
 
   // QR Waiter/Bill call -> list -> acknowledge
   const tablesRes = await req('/api/restaurant/tables', { token });
