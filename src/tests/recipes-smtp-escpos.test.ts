@@ -579,10 +579,10 @@ test('ESC/POS receipt can include a bounded monochrome raster logo after initial
     height: 2,
     data: new Uint8Array([0xff, 0x00, 0x81, 0x7e]),
   });
-  assert.deepEqual(Array.from(withLogo.slice(0, 2)), [0x1b, 0x40]);
-  assert.deepEqual(Array.from(withLogo.slice(2, 10)), [0x1d, 0x76, 0x30, 0x00, 2, 0, 2, 0]);
-  assert.deepEqual(Array.from(withLogo.slice(10, 14)), [0xff, 0x00, 0x81, 0x7e]);
-  assert.equal(withLogo[14], 0x0a);
+  assert.deepEqual(Array.from(withLogo.slice(0, 5)), [0x1b, 0x40, 0x1b, 0x61, 0x01]);
+  assert.deepEqual(Array.from(withLogo.slice(5, 13)), [0x1d, 0x76, 0x30, 0x00, 2, 0, 2, 0]);
+  assert.deepEqual(Array.from(withLogo.slice(13, 17)), [0xff, 0x00, 0x81, 0x7e]);
+  assert.equal(withLogo[17], 0x0a);
   assert.equal(withLogo.length, receipt.bytes.length + 13);
 });
 
