@@ -572,6 +572,7 @@ export class AuthRepository extends BaseRepository {
     return (await this.kx(trx)('users as u')
       .join('restaurant_members as rm', 'rm.user_id', 'u.id')
       .join('restaurants as r', 'r.id', 'rm.restaurant_id')
+      .join('tenants as t', 't.id', 'rm.restaurant_id')
       .select(
         'u.id as userId',
         'u.email',
@@ -586,8 +587,11 @@ export class AuthRepository extends BaseRepository {
         'r.name as restaurantName',
         'r.status as restaurantStatus',
         'r.deleted_at as restaurantDeletedAt',
+        't.status as tenantStatus',
+        't.deleted_at as tenantDeletedAt',
       )
       .where('u.id', userId)
+      .andWhereColumn('rm.restaurant_id', 'u.tenant_id')
       .andWhere('rm.role', 'OWNER')
       .orderBy('rm.created_at', 'asc')
       .first()) as {
@@ -604,6 +608,8 @@ export class AuthRepository extends BaseRepository {
         restaurantName: string;
         restaurantStatus: string;
         restaurantDeletedAt: string | null;
+        tenantStatus: string;
+        tenantDeletedAt: string | null;
       } | undefined;
   }
 
