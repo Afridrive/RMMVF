@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { withTransaction, getKnex, generateId } from '../../db.ts';
+import { withTransaction, generateId } from '../../db.ts';
 import { type AuthContext, recordAudit } from '../../auth.ts';
 import { restaurantRepository } from '../../repositories/restaurantRepository.ts';
 import { AppError } from '../errors.ts';
