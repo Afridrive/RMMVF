@@ -144,7 +144,7 @@ test('1b. Cash register enforces one open session and closes a consistent Z repo
     body: { openingFloatXof: 5000, notes: 'Ouverture caisse test' },
   });
   assert.equal(opened.status, 201, JSON.stringify(opened.data));
-  const activeSession = opened.data as { id: string; status: string };
+  const activeSession = opened.data.session as { id: string; status: string };
   assert.ok(activeSession.id);
   assert.equal(activeSession.status, 'OPEN');
 
@@ -161,10 +161,11 @@ test('1b. Cash register enforces one open session and closes a consistent Z repo
     body: { countedCashXof: 5000, countedMobileXof: 0, countedCardXof: 0 },
   });
   assert.equal(closed.status, 200, JSON.stringify(closed.data));
-  assert.equal(closed.data.status, 'CLOSED');
-  assert.equal(closed.data.expectedCashXof, 5000);
-  assert.equal(closed.data.varianceXof, 0);
-  assert.ok(String(closed.data.zNumber).startsWith('Z-'));
+  const report = closed.data.report as { id: string; status: string; expectedCashXof: number; varianceXof: number; zNumber: string };
+  assert.equal(report.status, 'CLOSED');
+  assert.equal(report.expectedCashXof, 5000);
+  assert.equal(report.varianceXof, 0);
+  assert.ok(String(report.zNumber).startsWith('Z-'));
 
   const state = await req('/api/restaurant/pos/register', { token });
   assert.equal(state.status, 200);
