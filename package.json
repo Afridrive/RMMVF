@@ -17,7 +17,7 @@
     "migrate:sqlite-to-pg": "tsx src/server/scripts/migrateSqliteToPg.ts",
     "test:e2e": "playwright test",
     "test:unit": "for f in src/tests/*.test.ts; do echo Running $f; tsx --test \"$f\" || exit 1; done",
-    "test:postgres-rls": "tsx --test src/tests/postgres-rls.integration.test.ts src/tests/superadmin-bootstrap.integration.test.ts"
+    "test:postgres-rls": "tsx --test src/tests/postgres-rls.integration.test.ts src/tests/superadmin-bootstrap.integration.test.ts src/tests/owner-activation.integration.test.ts"
   },
   "dependencies": {
     "@playwright/test": "^1.65.1",
