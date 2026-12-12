@@ -432,6 +432,21 @@ export class SuperadminRepository extends BaseRepository {
       .first()) as { id: string; code: string; name: string; trial_days: number };
   }
 
+  async findPendingOwnerActivation(restaurantId: string, trx?: Knex | Knex.Transaction) {
+    return (await this.kx(trx)('users as u')
+      .join('restaurant_members as rm', 'rm.user_id', 'u.id')
+      .join('restaurants as r', 'r.id', 'rm.restaurant_id')
+      .select('u.id as userId', 'u.email', 'u.full_name as fullName', 'r.name as restaurantName', 'r.status as restaurantStatus', 'r.deleted_at as restaurantDeletedAt', 'u.status as userStatus', 'u.activation_pending as activationPending', 'rm.status as memberStatus')
+      .where('rm.restaurant_id', restaurantId)
+      .andWhere('rm.role', 'OWNER')
+      .orderBy('rm.created_at', 'asc')
+      .first()) as {
+        userId: string; email: string; fullName: string; restaurantName: string;
+        restaurantStatus: string; restaurantDeletedAt: string | null;
+        userStatus: string; activationPending: number | boolean; memberStatus: string;
+      } | undefined;
+  }
+
   async createRestaurantAdmin(
     params: {
       rid: string;
