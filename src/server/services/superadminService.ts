@@ -289,21 +289,34 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
   }
 
   async resendOwnerActivation(auth: AuthContext, restaurantId: string, baseUrl?: string) {
-    const owner = await superadminRepository.findPendingOwnerActivation(restaurantId);
-    if (!owner) throw new AppError(404, 'Aucune invitation propriétaire en attente.');
-    if (owner.userStatus !== 'ACTIVE' || !owner.activationPending || owner.memberStatus !== 'PENDING') {
-      throw new AppError(409, 'Le compte propriétaire n’est pas en attente d’activation.');
-    }
-    if (owner.restaurantDeletedAt || owner.restaurantStatus === 'DELETED') {
-      throw new AppError(409, 'Le restaurant a été supprimé.');
-    }
-    if (owner.restaurantStatus !== 'ACTIVE') {
-      throw new AppError(409, 'Le restaurant doit être actif pour renvoyer l’invitation.');
-    }
-
+    let owner: {
+      userId: string;
+      email: string;
+      fullName: string;
+      restaurantName: string;
+      restaurantStatus: string;
+      restaurantDeletedAt: string | null;
+      userStatus: string;
+      activationPending: number | boolean;
+      memberStatus: string;
+    };
     const code = generateSecureTokenCode();
     const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+
     await withTransaction(async (trx) => {
+      const pending = await superadminRepository.findPendingOwnerActivation(restaurantId, trx);
+      if (!pending) throw new AppError(404, 'Aucune invitation propriétaire en attente.');
+      owner = pending;
+      if (owner.userStatus !== 'ACTIVE' || !owner.activationPending || owner.memberStatus !== 'PENDING') {
+        throw new AppError(409, 'Le compte propriétaire n’est pas en attente d’activation.');
+      }
+      if (owner.restaurantDeletedAt || owner.restaurantStatus === 'DELETED') {
+        throw new AppError(409, 'Le restaurant a été supprimé.');
+      }
+      if (owner.restaurantStatus !== 'ACTIVE') {
+        throw new AppError(409, 'Le restaurant doit être actif pour renvoyer l’invitation.');
+      }
+
       await authRepository.invalidateUnusedAuthTokens(owner.userId, 'OWNER_ACTIVATION', trx);
       await authRepository.createAuthToken({
         userId: owner.userId,
