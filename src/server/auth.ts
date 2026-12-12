@@ -549,8 +549,11 @@ export async function bindPublicRlsScope(
       '/reservations/restaurants', '/storefronts', '/maps/reverse-geocode',
       '/webhooks/payments',
     ]);
+    const providerWebhookSuffix = path.startsWith('/webhooks/payments/')
+      ? path.slice('/webhooks/payments/'.length)
+      : '';
     const isProviderPaymentWebhookPath =
-      /^\\/webhooks\\/payments\\/[a-z0-9-]+$/.test(path);
+      providerWebhookSuffix.length > 0 && /^[a-z0-9-]+$/.test(providerWebhookSuffix);
     if (platformPaths.has(path) || isProviderPaymentWebhookPath) {
       next();
       return;
