@@ -28,7 +28,7 @@ import {
 } from './shared.ts';
 
 export async function generateQrSvg(token: string, baseUrl: string): Promise<string> {
-  const qrRow = await publicRepository.findQrContextByToken(token);
+  const qrRow = await withTransaction((trx) => publicRepository.findQrContextByToken(token, trx));
   if (!qrRow) {
     throw new AppError(404, 'QR code introuvable ou invalide.');
   }
@@ -51,60 +51,56 @@ export async function generateQrSvg(token: string, baseUrl: string): Promise<str
 }
 
 export async function getQrMenuContext(token: string) {
-  const qrRow = await publicRepository.findQrContextByToken(token);
-  if (!qrRow) {
-    throw new AppError(404, 'QR code introuvable ou invalide.');
-  }
-  if (qrRow.qr_status !== 'ACTIVE') {
-    throw new AppError(
-      410,
-      'Ce QR code a été révoqué. Veuillez demander le nouveau QR code de votre table.',
-    );
-  }
-  assertRestaurantOpen(qrRow);
+  return withTransaction(async (trx) => {
+    const qrRow = await publicRepository.findQrContextByToken(token, trx);
+    if (!qrRow) throw new AppError(404, 'QR code introuvable.');
+    if (qrRow.qr_status !== 'ACTIVE') {
+      throw new AppError(410, 'Ce QR code a été révoqué.');
+    }
+    assertRestaurantOpen(qrRow);
 
-  const restaurantId = String(qrRow.restaurant_id);
-  const tableId = qrRow.table_id ? String(qrRow.table_id) : null;
-  const expiresAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
-  const sessionId = await publicRepository.createQrTableSession({
-    restaurantId,
-    tableId,
-    qrToken: token,
-    expiresAt,
+    const restaurantId = String(qrRow.restaurant_id);
+    const tableId = String(qrRow.table_id);
+    const sessionId = await publicRepository.createQrTableSession({
+      restaurantId,
+      tableId,
+      qrCodeId: String(qrRow.qr_code_id),
+      qrVersion: Number(qrRow.qr_version),
+      expiresAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
+    }, trx);
+
+    const catalog = await mapPublicCatalog(restaurantId, trx);
+    const rating = await publicRepository.findPublicRatingStats(restaurantId, trx);
+    const waiters = await publicRepository.findServiceWaiterNames(restaurantId, trx);
+    const reviews = await publicRepository.findPublicRecentReviews(restaurantId, 25, trx);
+
+    return {
+      restaurant: {
+        id: restaurantId,
+        name: qrRow.restaurant_name,
+        slug: qrRow.restaurant_slug,
+        city: qrRow.restaurant_city,
+        phone: qrRow.restaurant_phone,
+        address: qrRow.restaurant_address,
+        currency: 'XOF',
+        isOpen: true,
+        ratingAverage: Number(rating.average || 0),
+        ratingCount: Number(rating.count || 0),
+      },
+      table: {
+        id: tableId,
+        label: qrRow.table_label,
+        zone: qrRow.table_zone,
+        capacity: Number(qrRow.table_capacity || 2),
+        qrVersion: Number(qrRow.qr_version),
+      },
+      qrSessionId: sessionId,
+      tableAssignmentRequired: true,
+      catalog,
+      waiters,
+      reviews,
+    };
   });
-
-  const catalog = await mapPublicCatalog(restaurantId);
-  const ratingSummary = await publicRepository.findPublicRatingStats(restaurantId);
-  const waiters = await publicRepository.findServiceWaiterNames(restaurantId);
-  const recentReviews = await publicRepository.findPublicRecentReviews(restaurantId, 15);
-
-  return {
-    sessionId,
-    tableAssignmentRequired: !tableId,
-    restaurant: {
-      id: restaurantId,
-      name: qrRow.restaurant_name,
-      slug: qrRow.restaurant_slug,
-      city: qrRow.city,
-      currency: qrRow.currency,
-      taxRatePercent: Number(qrRow.tax_rate_percent),
-      openingHours: qrRow.opening_hours,
-      loyaltyEnabled: Boolean(qrRow.loyalty_enabled ?? 1),
-      loyaltyPointsPer1000Xof: Number(qrRow.loyalty_points_per_1000_xof || 10),
-      loyaltyXofPerPoint: Number(qrRow.loyalty_xof_per_point || 25),
-    },
-    table: {
-      id: tableId,
-      label: tableId ? qrRow.table_label : 'QR non affecté',
-      zone: tableId ? qrRow.table_zone : 'À affecter',
-    },
-    ratingSummary,
-    waiters,
-    recentReviews,
-    categories: catalog.categories,
-    items: catalog.items,
-    combos: catalog.combos,
-  };
 }
 
 export async function lookupPublicLoyaltyByQr(
