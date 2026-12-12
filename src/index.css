@@ -79,6 +79,22 @@
   }
   body * { visibility: hidden !important; }
   .qr-print-document, .qr-print-document * { visibility: visible !important; }
+  .pos-receipt-print-area, .pos-receipt-print-area * { visibility: visible !important; }
+  .pos-receipt-print-area {
+    page: pos-receipt;
+    display: block !important;
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    color: #111 !important;
+    background: #fff !important;
+    font-family: Arial, sans-serif !important;
+  }
+  .pos-receipt-print-area * { color: #111 !important; }
+  .pos-receipt-logo { display: block !important; max-width: 28mm !important; max-height: 18mm !important; }
   .qr-print-document { display: block !important; position: absolute; inset: 0 auto auto 0; width: 105mm; }
   .no-print { display: none !important; }
   .qr-tent-page {
