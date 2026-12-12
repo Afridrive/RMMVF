@@ -408,6 +408,47 @@ test(
         const duration = new Date(activeToken.expires_at).getTime() - Date.now();
         assert.ok(duration > 29 * 60_000 && duration <= 30 * 60_000);
       });
+
+      await t.test('12. PostgreSQL serializes concurrent accounting reversals to one journal entry', async () => {
+        const ownerLogin = await request('/api/auth/login', {
+          method: 'POST',
+          body: { email: valid.email, password: 'Personal-Owner-2026!' },
+        });
+        assert.equal(ownerLogin.status, 200);
+        const ownerToken = String(ownerLogin.data.token);
+        const workspace = await request('/api/restaurant/accounting', { token: ownerToken });
+        assert.equal(workspace.status, 200);
+        const accounts = workspace.data.accounts as Array<{ id: string; code: string }>;
+        const cash = accounts.find((account) => account.code === '571');
+        const revenue = accounts.find((account) => account.code === '701');
+        assert.ok(cash?.id);
+        assert.ok(revenue?.id);
+        const posted = await request('/api/restaurant/accounting/entries', {
+          method: 'POST',
+          token: ownerToken,
+          body: {
+            entryDate: new Date().toISOString().slice(0, 10),
+            journalCode: 'OD',
+            description: 'Test PostgreSQL concurrence contre-passation',
+            lines: [
+              { accountId: cash.id, debitXof: 1250, creditXof: 0 },
+              { accountId: revenue.id, debitXof: 0, creditXof: 1250 },
+            ],
+          },
+        });
+        assert.equal(posted.status, 201);
+        const entryId = String(posted.data.entry.id);
+        const reversals = await Promise.all([
+          request(`/api/restaurant/accounting/entries/${entryId}/reverse`, { method: 'POST', token: ownerToken }),
+          request(`/api/restaurant/accounting/entries/${entryId}/reverse`, { method: 'POST', token: ownerToken }),
+        ]);
+        assert.equal(reversals.filter((result) => result.status === 201).length, 1);
+        assert.equal(reversals.filter((result) => result.status === 409).length, 1);
+        const reversalRows = await runWithBypassRls(() => withTransaction((trx) => trx('accounting_entries')
+          .where({ restaurant_id: valid.restaurantId, source_type: 'REVERSAL', source_id: entryId })
+          .select('id'), runtimeDb));
+        assert.equal(reversalRows.length, 1);
+      });
     } finally {
       if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
       setKnexInstance(null);
