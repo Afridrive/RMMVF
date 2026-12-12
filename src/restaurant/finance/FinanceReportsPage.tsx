@@ -706,6 +706,7 @@ export function FinanceReportsPage() {
 
             {activeTab === 'fne' && (
               <FinanceFneTab
+                restaurantBrand={restaurantBrand}
                 canWriteFinance={canWriteFinance}
                 preselectedB2bId={preselectedFneB2bId}
                 onClearPreselectedB2b={() => setPreselectedFneB2bId(null)}
