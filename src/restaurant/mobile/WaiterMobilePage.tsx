@@ -878,6 +878,7 @@ export function WaiterMobilePage() {
                 orders={orders}
                 onAckCall={(id) => void handleAckCall(id)}
                 onAckNotification={(id) => void handleAckNotification(id)}
+                canEncash={canEncash}
                 onPayOrder={(ord) => {
                   if (!canEncash) {
                     notify('Demandez au caissier d’effectuer l’encaissement.', 'info');
