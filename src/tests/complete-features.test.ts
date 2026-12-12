@@ -2904,6 +2904,7 @@ test('25. POS recipe stock consumption, unit conversion, idempotent order replay
   });
   assert.equal(order.status, 201);
   const orderId = String(order.data.order.id);
+  const orderNumber = String(order.data.order.orderNumber);
 
   const afterOrder = await req('/api/restaurant/stocks', { token });
   const consumedStock = (afterOrder.data.stocks as Array<{ id: string; quantity: number }>)
@@ -2929,7 +2930,7 @@ test('25. POS recipe stock consumption, unit conversion, idempotent order replay
   }>).filter((movement) =>
     movement.stockName === 'Lait recette POS conversion test' &&
     movement.movementType === 'AUTO_ORDER' &&
-    movement.reason.includes(orderId),
+    movement.reason.includes(orderNumber),
   );
   assert.equal(orderMovements.length, 1);
   assert.equal(Number(orderMovements[0].quantityDelta), -0.5);
@@ -2950,7 +2951,7 @@ test('25. POS recipe stock consumption, unit conversion, idempotent order replay
     stockName: string; movementType: string; quantityDelta: number; reason: string;
   }>).filter((movement) =>
     movement.stockName === 'Lait recette POS conversion test' &&
-    movement.reason.includes(orderId),
+    movement.reason.includes(orderNumber),
   );
   assert.equal(allMovements.filter((movement) => movement.movementType === 'AUTO_ORDER').length, 1);
   assert.equal(allMovements.filter((movement) => movement.movementType === 'CANCEL_RESTORE').length, 1);
