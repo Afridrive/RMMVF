@@ -80,7 +80,6 @@ export const ROLE_PERMISSION_CEILING: Record<Role, Permission[]> = {
     'orders:read',
     'orders:write',
     'pos:use',
-    'pos:pay',
     'floor:read',
     'floor:write',
     'menu:read',
@@ -125,6 +124,9 @@ export function resolveEffectivePermissions(
       allowedCustom.push('stocks:report-decrease');
     }
     return Array.from(new Set(allowedCustom));
+  }
+  if (role === 'MANAGER') {
+    return Array.from(base).filter((permission) => permission !== 'pos:refund');
   }
   return Array.from(base);
 }

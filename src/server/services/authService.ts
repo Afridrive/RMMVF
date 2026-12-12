@@ -832,6 +832,101 @@ export class AuthService extends BaseService<AuthRepository> {
     return { ok: true, email: record.email };
   }
 
+  async validateOwnerActivationToken(rawToken: string) {
+    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+    if (!token) return { valid: false, reason: 'MISSING' as const };
+
+    return runWithBypassRls(() => withTransaction(async (trx) => {
+      const record = await authRepository.findValidAuthToken(
+        hashAuthToken(token),
+        'OWNER_ACTIVATION',
+        trx,
+      );
+      if (!record) return { valid: false, reason: 'INVALID' as const };
+      if (record.used_at) return { valid: false, reason: 'USED' as const };
+      if (new Date(record.expires_at).getTime() <= Date.now()) {
+        return { valid: false, reason: 'EXPIRED' as const };
+      }
+      const ctx = await authRepository.findOwnerActivationContext(record.user_id, trx);
+      if (!ctx || ctx.email?.toLowerCase() !== record.email.toLowerCase()) {
+        return { valid: false, reason: 'INVALID' as const };
+      }
+      if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified || !ctx.restaurantActivationPending) {
+        return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
+      }
+      if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
+        return { valid: false, reason: 'RESTAURANT_DELETED' as const };
+      }
+      if (ctx.restaurantStatus !== 'ACTIVE' || ctx.tenantStatus !== 'ACTIVE' || ctx.memberStatus !== 'PENDING') {
+        return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
+      }
+      return {
+        valid: true,
+        expiresAt: record.expires_at,
+        ownerName: ctx.fullName,
+        email: record.email,
+        restaurantName: ctx.restaurantName,
+      };
+    }));
+  }
+
+  async activateOwnerAccount(body: Record<string, unknown>) {
+    const token = typeof body?.token === 'string' ? body.token.trim() : '';
+    const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+    const confirmPassword = typeof body?.confirmPassword === 'string' ? body.confirmPassword : '';
+    if (!token || newPassword.length < 10 || newPassword !== confirmPassword) {
+      throw new AppError(400, 'Lien valide et mot de passe confirmé (10 caractères minimum) requis.');
+    }
+    if (newPassword.trim() === 'RestoMax2026!') {
+      throw new AppError(400, 'Ce mot de passe générique est interdit.');
+    }
+    const passwordHash = bcrypt.hashSync(newPassword, 12);
+    const tokenHash = hashAuthToken(token);
+
+    await runWithBypassRls(() => withTransaction(async (trx) => {
+      const record = await authRepository.findOwnerActivationTokenForUpdate(tokenHash, trx);
+      if (!record || record.used_at || new Date(record.expires_at).getTime() <= Date.now()) {
+        throw new AppError(400, 'Lien d’activation propriétaire invalide, expiré ou déjà utilisé.');
+      }
+      const ctx = await authRepository.findOwnerActivationContext(record.user_id, trx);
+      if (!ctx || !ctx.email || ctx.email.toLowerCase() !== record.email.toLowerCase()) {
+        throw new AppError(400, 'Invitation propriétaire invalide.');
+      }
+      if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified || !ctx.restaurantActivationPending) {
+        throw new AppError(403, 'Ce compte ne peut pas être activé.');
+      }
+      if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
+        throw new AppError(403, 'Le restaurant associé à cette invitation a été supprimé.');
+      }
+      if (ctx.restaurantStatus !== 'ACTIVE' || ctx.tenantStatus !== 'ACTIVE') {
+        throw new AppError(403, 'Le restaurant associé à cette invitation est suspendu ou inactif.');
+      }
+      if (ctx.memberStatus !== 'PENDING' || ctx.role !== 'OWNER') {
+        throw new AppError(403, 'L’accès propriétaire n’est plus en attente d’activation.');
+      }
+
+      const activated = await authRepository.activateOwnerAccount(
+        { userId: record.user_id, membershipId: ctx.membershipId, restaurantId: ctx.restaurantId, passwordHash },
+        trx,
+      );
+      if (!activated) throw new AppError(409, 'Ce compte a déjà été activé ou modifié.');
+      await authRepository.markAuthTokenUsed(record.id, trx);
+      await authRepository.invalidateUnusedAuthTokens(record.user_id, 'OWNER_ACTIVATION', trx);
+      await recordAudit(trx, {
+        actorUserId: record.user_id,
+        actorEmail: record.email,
+        actorRole: 'OWNER',
+        restaurantId: ctx.restaurantId,
+        action: 'OWNER_ACCOUNT_ACTIVATED',
+        targetType: 'USER',
+        targetId: record.user_id,
+        details: 'Activation propriétaire par confirmation e-mail et définition du mot de passe.',
+      });
+    }));
+
+    return { ok: true, activated: true, loginRequired: true };
+  }
+
   async validateStaffInviteToken(rawToken: string) {
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     if (!token) {

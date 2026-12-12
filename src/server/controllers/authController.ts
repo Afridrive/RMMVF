@@ -374,6 +374,27 @@ export const authController = {
     }
   },
 
+  async validateOwnerActivation(req: Request, res: Response) {
+    try {
+      const token = typeof req.query.token === 'string' ? req.query.token : '';
+      const result = await authService.validateOwnerActivationToken(token);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      handleControllerError(res, err, 'Erreur vérification invitation propriétaire.');
+    }
+  },
+
+  async activateOwner(req: Request, res: Response) {
+    try {
+      const result = await authService.activateOwnerAccount(req.body || {});
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      handleControllerError(res, err, 'Erreur activation compte propriétaire.');
+    }
+  },
+
   async validateStaffInvite(req: Request, res: Response) {
     try {
       const token =

@@ -497,29 +497,41 @@ export async function bindPublicRlsScope(
     let restaurantId: string | null = null;
     if (qrMatch) {
       const token = decodeURIComponent(qrMatch[1] || qrMatch[2]);
-      const row = await runWithBypassRls(async () =>
-        getKnex()('qr_codes').select('restaurant_id').where({ token }).first(),
+      const row = await runWithBypassRls(() =>
+        withTransaction(
+          (trx) => trx('qr_codes').select('restaurant_id').where({ token }).first(),
+          getKnex(),
+        ),
       );
       restaurantId = row?.restaurant_id ? String(row.restaurant_id) : null;
     } else if (storeMatch) {
       const slug = decodeURIComponent(storeMatch[1]);
-      const row = await runWithBypassRls(async () =>
-        getKnex()('restaurants').select('id').where({ slug }).whereNull('deleted_at').first(),
+      const row = await runWithBypassRls(() =>
+        withTransaction(
+          (trx) => trx('restaurants').select('id').where({ slug }).whereNull('deleted_at').first(),
+          getKnex(),
+        ),
       );
       restaurantId = row?.id ? String(row.id) : null;
     } else if (reservationPath) {
       const ref = String(req.body?.restaurantId || req.body?.slug || '').trim();
       if (ref) {
-        const row = await runWithBypassRls(async () =>
-          getKnex()('restaurants').select('id').where((qb) => qb.where('id', ref).orWhere('slug', ref)).whereNull('deleted_at').first(),
+        const row = await runWithBypassRls(() =>
+          withTransaction(
+            (trx) => trx('restaurants').select('id').where((qb) => qb.where('id', ref).orWhere('slug', ref)).whereNull('deleted_at').first(),
+            getKnex(),
+          ),
         );
         restaurantId = row?.id ? String(row.id) : null;
       }
     } else if (reservationDepositMatch) {
       const resId = decodeURIComponent(reservationDepositMatch[1]);
       if (resId) {
-        const row = await runWithBypassRls(async () =>
-          getKnex()('reservations').select('restaurant_id').where({ id: resId }).first(),
+        const row = await runWithBypassRls(() =>
+          withTransaction(
+            (trx) => trx('reservations').select('restaurant_id').where({ id: resId }).first(),
+            getKnex(),
+          ),
         );
         restaurantId = row?.restaurant_id ? String(row.restaurant_id) : null;
       }
@@ -537,7 +549,12 @@ export async function bindPublicRlsScope(
       '/reservations/restaurants', '/storefronts', '/maps/reverse-geocode',
       '/webhooks/payments',
     ]);
-    if (platformPaths.has(path)) {
+    const providerWebhookSuffix = path.startsWith('/webhooks/payments/')
+      ? path.slice('/webhooks/payments/'.length)
+      : '';
+    const isProviderPaymentWebhookPath =
+      providerWebhookSuffix.length > 0 && /^[a-z0-9-]+$/.test(providerWebhookSuffix);
+    if (platformPaths.has(path) || isProviderPaymentWebhookPath) {
       next();
       return;
     }

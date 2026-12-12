@@ -6,6 +6,7 @@ import { authController } from '../controllers/authController.ts';
 import { validateBody, validateQuery } from '../validation/validate.ts';
 import {
   activateInitialSuperAdminSchema,
+  activateOwnerSchema,
   activateStaffSchema,
   changePasswordSchema,
   forgotPasswordSchema,
@@ -104,6 +105,30 @@ authRouter.post(
   '/verify-email',
   validateBody(verifyEmailSchema),
   authController.verifyEmail,
+);
+
+authRouter.get(
+  '/owner-activation/validate',
+  publicRateLimit({
+    scope: 'owner-activation-validation',
+    maxAttempts: 20,
+    windowMs: 15 * 60 * 1000,
+    message: 'Trop de vérifications. Réessayez plus tard.',
+  }),
+  validateQuery(tokenQuerySchema),
+  authController.validateOwnerActivation,
+);
+
+authRouter.post(
+  '/owner-activation/activate',
+  publicRateLimit({
+    scope: 'owner-activation-activate',
+    maxAttempts: 8,
+    windowMs: 15 * 60 * 1000,
+    message: 'Trop de tentatives. Réessayez plus tard.',
+  }),
+  validateBody(activateOwnerSchema),
+  authController.activateOwner,
 );
 
 authRouter.get(

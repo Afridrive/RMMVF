@@ -365,6 +365,7 @@ export async function sendAuthTransactionalEmail(params: {
     | 'PASSWORD_RESET'
     | 'EMAIL_VERIFY'
     | 'STAFF_INVITE'
+    | 'OWNER_ACTIVATION'
     | 'SUPERADMIN_BOOTSTRAP';
   actionUrl: string;
   tokenCode: string;
@@ -388,6 +389,7 @@ export async function sendAuthTransactionalEmail(params: {
 
   const isReset = params.type === 'PASSWORD_RESET';
   const isStaffInvite = params.type === 'STAFF_INVITE';
+  const isOwnerActivation = params.type === 'OWNER_ACTIVATION';
   const isSuperAdminBootstrap = params.type === 'SUPERADMIN_BOOTSTRAP';
 
   const safeRestaurant = escapeHtmlText(params.restaurantName || 'Resto’MAX');
@@ -397,9 +399,11 @@ export async function sendAuthTransactionalEmail(params: {
     ? '[Resto’MAX] Réinitialisation de votre mot de passe'
     : isSuperAdminBootstrap
       ? '[Resto’MAX] Activation de votre compte Super-admin'
-      : isStaffInvite
-        ? `[Resto’MAX] Invitation à activer votre accès — ${params.restaurantName || 'Équipe'}`
-        : '[Resto’MAX] Vérifiez votre adresse e-mail';
+      : isOwnerActivation
+        ? `[Resto’MAX] Activez votre compte propriétaire — ${params.restaurantName || 'Restaurant'}`
+        : isStaffInvite
+          ? `[Resto’MAX] Invitation à activer votre accès — ${params.restaurantName || 'Équipe'}`
+          : '[Resto’MAX] Vérifiez votre adresse e-mail';
 
   const safeName = escapeHtmlText(params.fullName || 'Collaborateur');
   const safeUrl = escapeHtmlText(params.actionUrl);
@@ -407,7 +411,7 @@ export async function sendAuthTransactionalEmail(params: {
 
   const validityLabel = isReset
     ? '30 minutes'
-    : isSuperAdminBootstrap
+    : isSuperAdminBootstrap || isOwnerActivation
       ? '30 minutes'
       : isStaffInvite
         ? '72 heures'
@@ -417,6 +421,8 @@ export async function sendAuthTransactionalEmail(params: {
     ? `Bonjour ${params.fullName},\n\nVous avez demandé la réinitialisation de votre mot de passe Resto’MAX.\nLien sécurisé (valable ${validityLabel}, usage unique) : ${params.actionUrl}\nCode temporaire : ${params.tokenCode}\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez simplement cet e-mail.`
     : isSuperAdminBootstrap
       ? `Bonjour ${params.fullName},\n\nUne demande sécurisée d’activation du premier compte Super-admin Resto’MAX a été initiée pour votre adresse e-mail.\n\nUtilisez ce lien personnel pour définir votre mot de passe et activer votre compte (valable ${validityLabel}, usage unique) : ${params.actionUrl}\n\nCode d’activation : ${params.tokenCode}\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail.`
+      : isOwnerActivation
+      ? `Bonjour ${params.fullName},\n\nVotre restaurant ${params.restaurantName || 'Resto’MAX'} a été créé. Confirmez votre adresse e-mail et définissez votre mot de passe personnel via ce lien (valable ${validityLabel}, usage unique) : ${params.actionUrl}\n\nSi vous n’êtes pas à l’origine de cette invitation, ignorez cet e-mail.`
       : isStaffInvite
         ? `Bonjour ${params.fullName},\n\nVous avez été invité(e) à rejoindre l’établissement ${params.restaurantName || 'Resto’MAX'} en tant que ${params.roleLabel || 'Collaborateur'}.\nActivez votre compte et définissez votre mot de passe personnel via ce lien (valable ${validityLabel}, usage unique) : ${params.actionUrl}\nCode d’activation : ${params.tokenCode}`
         : `Bonjour ${params.fullName},\n\nConfirmez votre adresse e-mail Resto’MAX via ce lien (valable ${validityLabel}) : ${params.actionUrl}\nCode de vérification : ${params.tokenCode}`;
@@ -425,6 +431,8 @@ export async function sendAuthTransactionalEmail(params: {
     ? 'Réinitialisation du mot de passe'
     : isSuperAdminBootstrap
       ? 'Activation du premier compte Super-admin'
+      : isOwnerActivation
+      ? `Activation du compte propriétaire · ${safeRestaurant}`
       : isStaffInvite
         ? `Activation de votre accès · ${safeRestaurant}`
         : 'Vérification de votre adresse e-mail';
@@ -433,6 +441,8 @@ export async function sendAuthTransactionalEmail(params: {
     ? `Vous avez demandé la réinitialisation de votre mot de passe. Cliquez sur le bouton ci-dessous pour définir un nouveau mot de passe (lien temporaire valable <strong>${validityLabel}</strong>, usage unique) :`
     : isSuperAdminBootstrap
       ? `Vous êtes destinataire de la procédure sécurisée d’activation du premier compte Super-admin Resto’MAX. Cliquez ci-dessous pour définir votre mot de passe personnel et activer votre compte. Ce lien est valable <strong>${validityLabel}</strong> et ne peut être utilisé qu’une seule fois :`
+      : isOwnerActivation
+      ? `Votre compte propriétaire pour <strong>${safeRestaurant}</strong> est en attente. Confirmez votre adresse e-mail et définissez votre mot de passe personnel via ce lien valable <strong>${validityLabel}</strong> et utilisable une seule fois :`
       : isStaffInvite
         ? `Votre compte employé pour <strong>${safeRestaurant}</strong> (poste : <strong>${safeRole}</strong>) a été créé. Cliquez ci-dessous pour définir votre mot de passe personnel et activer votre accès (valable <strong>${validityLabel}</strong>, usage unique) :`
         : `Merci de confirmer votre adresse e-mail pour sécuriser votre accès Resto’MAX (valable <strong>${validityLabel}</strong>) :`;
@@ -441,6 +451,8 @@ export async function sendAuthTransactionalEmail(params: {
     ? 'Réinitialiser mon mot de passe'
     : isSuperAdminBootstrap
       ? 'Activer mon compte Super-admin'
+      : isOwnerActivation
+      ? 'Activer mon compte propriétaire'
       : isStaffInvite
         ? 'Activer mon compte employé'
         : 'Vérifier mon e-mail';
@@ -462,7 +474,7 @@ export async function sendAuthTransactionalEmail(params: {
         <p style="font-size: 12px; color: #64748B;">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br/><span style="word-break: break-all; color: #182333;">${safeUrl}</span></p>
         <p style="font-size: 12px; color: #64748B;">Jeton temporaire : <strong style="font-family: monospace;">${safeCode}</strong></p>
         ${
-          isReset || isSuperAdminBootstrap
+          isReset || isSuperAdminBootstrap || isOwnerActivation
             ? '<p style="font-size: 11px; color: #94A3B8; margin-top: 16px; border-top: 1px solid #f1f5f9; padding-top: 12px;">Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail. Aucune modification ne sera effectuée sans utilisation du lien sécurisé.</p>'
             : ''
         }

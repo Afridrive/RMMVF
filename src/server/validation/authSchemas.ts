@@ -172,6 +172,18 @@ export const switchVenueSchema = z
   })
   .strict();
 
+export const activateOwnerSchema = z
+  .object({
+    token: z.string().trim().regex(/^[a-f0-9]{48}$/i, 'Jeton d’activation invalide.'),
+    newPassword: z.string().min(10).max(200),
+    confirmPassword: z.string().min(10).max(200),
+  })
+  .strict()
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    message: 'Les mots de passe ne correspondent pas.',
+    path: ['confirmPassword'],
+  });
+
 export const activateStaffSchema = z
   .object({
     token: z

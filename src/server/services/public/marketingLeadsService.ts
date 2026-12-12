@@ -1,4 +1,4 @@
-import { withTransaction } from '../../knex.ts';
+import { runWithBypassRls, withTransaction } from '../../knex.ts';
 import {
   createReservationTrackingToken,
   recordAudit,
@@ -27,7 +27,7 @@ import {
 import { assertRestaurantOpen, computeRequestFingerprint } from './shared.ts';
 
 export async function getActivePlans() {
-  const rows = await publicRepository.findActivePlans();
+  const rows = await runWithBypassRls(() => withTransaction((trx) => publicRepository.findActivePlans(trx)));
   return rows.map((r) => ({
     id: r.id,
     code: r.code,
@@ -56,7 +56,7 @@ export async function getPlatformSettings(): Promise<Record<string, string>> {
     'maintenance_mode',
     'platform_announcement',
   ]);
-  const rows = await publicRepository.findAllPlatformSettings();
+  const rows = await runWithBypassRls(() => withTransaction((trx) => publicRepository.findAllPlatformSettings(trx)));
   const settings: Record<string, string> = {};
   for (const row of rows) {
     if (allowedPublicKeys.has(row.key)) {
@@ -98,7 +98,7 @@ export async function submitContactLead(
     );
   }
 
-  const id = await publicRepository.createLead({
+  const id = await runWithBypassRls(() => withTransaction((trx) => publicRepository.createLead({
     leadType: 'CONTACT',
     fullName: fullName.trim(),
     email: email.trim().toLowerCase(),
@@ -106,7 +106,7 @@ export async function submitContactLead(
     restaurantName: String(restaurantName || '').trim(),
     city: String(city || '').trim(),
     message: message.trim(),
-  });
+  }, trx)));
 
   return {
     ok: true,
@@ -148,7 +148,7 @@ export async function submitDemoRequest(
     );
   }
 
-  const id = await publicRepository.createLead({
+  const id = await runWithBypassRls(() => withTransaction((trx) => publicRepository.createLead({
     leadType: 'DEMO_REQUEST',
     fullName: fullName.trim(),
     email: email.trim().toLowerCase(),
@@ -156,7 +156,7 @@ export async function submitDemoRequest(
     restaurantName: restaurantName.trim(),
     city: String(city || 'Abidjan').trim(),
     message: String(message || 'Demande de démonstration guidée').trim(),
-  });
+  }, trx)));
 
   return {
     ok: true,
@@ -166,11 +166,11 @@ export async function submitDemoRequest(
 }
 
 export async function listReservationRestaurants() {
-  return publicRepository.findPublicReservationRestaurants();
+  return runWithBypassRls(() => withTransaction((trx) => publicRepository.findPublicReservationRestaurants(trx)));
 }
 
 export async function listPublicStorefronts() {
-  const rows = await publicRepository.findPublicStorefronts();
+  const rows = await runWithBypassRls(() => withTransaction((trx) => publicRepository.findPublicStorefronts(trx)));
   return rows.map((r) => ({
     id: String(r.id),
     name: String(r.name),
@@ -305,7 +305,7 @@ export async function quoteStorefrontDelivery(
     'Trop de calculs de livraison en peu de temps. Veuillez patienter un instant.',
   );
 
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findStorefrontBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Vitrine restaurant introuvable.');
   }
@@ -385,7 +385,7 @@ export async function submitPublicReservation(
     throw new AppError(400, 'Veuillez sélectionner un restaurant.');
   }
 
-  const resto = await publicRepository.findPublicRestaurantForReservation(targetRef);
+  const resto = await withTransaction((trx) => publicRepository.findPublicRestaurantForReservation(targetRef, trx));
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
@@ -421,10 +421,11 @@ export async function submitPublicReservation(
   });
 
   if (idempotencyKey) {
-    const existing = await publicRepository.findReservationByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findReservationByIdempotencyKey(
       restaurantId,
       idempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       if (
         existing.idempotencyFingerprint &&
@@ -661,7 +662,7 @@ export async function initiatePublicReservationDepositCheckout(
     throw new AppError(400, 'Veuillez sélectionner un restaurant.');
   }
 
-  const resto = await publicRepository.findPublicRestaurantForReservation(targetRef);
+  const resto = await withTransaction((trx) => publicRepository.findPublicRestaurantForReservation(targetRef, trx));
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
@@ -796,10 +797,11 @@ export async function initiatePublicReservationDepositCheckout(
   };
 
   if (idempotencyKey) {
-    const existing = await publicRepository.findReservationByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findReservationByIdempotencyKey(
       restaurantId,
       idempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       if (
         existing.idempotencyFingerprint &&
@@ -931,14 +933,15 @@ export async function confirmPublicReservationDeposit(
     throw new AppError(401, 'Jeton de suivi de réservation invalide ou expiré.');
   }
 
-  const row = await publicRepository.findReservationByIdOrToken({ reservationId });
+  const row = await withTransaction((trx) => publicRepository.findReservationByIdOrToken({ reservationId }, trx));
   if (!row || String(row.restaurant_id) !== verified.restaurantId) {
     throw new AppError(404, 'Réservation introuvable.');
   }
 
-  const resto = await publicRepository.findPublicRestaurantForReservation(
+  const resto = await withTransaction((trx) => publicRepository.findPublicRestaurantForReservation(
     verified.restaurantId,
-  );
+    trx,
+  ));
   if (!resto) {
     throw new AppError(404, 'Établissement introuvable.');
   }
@@ -1089,14 +1092,15 @@ export async function getPublicReservationDepositStatus(
     throw new AppError(401, 'Jeton de suivi de réservation invalide ou expiré.');
   }
 
-  const row = await publicRepository.findReservationByIdOrToken({ reservationId });
+  const row = await withTransaction((trx) => publicRepository.findReservationByIdOrToken({ reservationId }, trx));
   if (!row || String(row.restaurant_id) !== verified.restaurantId) {
     throw new AppError(404, 'Réservation introuvable.');
   }
 
-  const resto = await publicRepository.findPublicRestaurantForReservation(
+  const resto = await withTransaction((trx) => publicRepository.findPublicRestaurantForReservation(
     verified.restaurantId,
-  );
+    trx,
+  ));
   if (!resto) {
     throw new AppError(404, 'Établissement introuvable.');
   }
