@@ -480,6 +480,27 @@ export function RestaurantsAdminPage() {
               </button>
             </div>
 
+            <div className="rounded-lg border border-[var(--rm-border)] p-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[var(--rm-ink)]">Invitation propriétaire</p>
+                <p className="text-[11px] text-[var(--rm-ink-muted)]">Le lien est à usage unique et valable 30 minutes. Aucun mot de passe ni jeton n’est affiché ici.</p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const result = await apiFetch<{ emailStatus?: string }>(`/api/superadmin/restaurants/${selected.id}/resend-owner-invitation`, { method: 'POST' });
+                    notify(result.emailStatus === 'SENT' ? 'Nouvelle invitation envoyée.' : 'Nouvelle invitation créée; livraison e-mail en attente.', 'success');
+                  } catch (error) {
+                    notify(error instanceof Error ? error.message : 'Impossible de renvoyer l’invitation.', 'error');
+                  }
+                }}
+                className="shrink-0 px-3 py-2 rounded-lg bg-[#182333] text-white text-xs font-semibold"
+              >
+                Renvoyer l’invitation
+              </button>
+            </div>
+
             <div className="flex gap-1 p-1 rounded-lg bg-[var(--rm-surface-muted)]">
               {(
                 [
