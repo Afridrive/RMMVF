@@ -290,6 +290,7 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
     broadcastSuperAdminEvent('restaurant:created', { restaurantId: rid });
     return {
       id: rid,
+      planCode: plan.code,
       ownerActivation: 'PENDING',
       invitationExpiresAt: expiresAt,
       emailStatus: emailResult.status,
@@ -1154,11 +1155,9 @@ export class SuperadminService extends BaseService<SuperadminRepository> {
       restaurantId: created.id,
       alreadyConverted: false,
       planCode: created.planCode,
-      tempPassword: created.tempPassword,
+      ownerActivation: created.ownerActivation,
+      invitationExpiresAt: created.invitationExpiresAt,
       emailStatus: created.emailStatus,
-      ...(created.previewResetToken
-        ? { previewResetToken: created.previewResetToken }
-        : {}),
     };
   }
 
