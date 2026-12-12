@@ -851,7 +851,7 @@ export class AuthService extends BaseService<AuthRepository> {
       if (!ctx || ctx.email?.toLowerCase() !== record.email.toLowerCase()) {
         return { valid: false, reason: 'INVALID' as const };
       }
-      if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified) {
+      if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified || !ctx.restaurantActivationPending) {
         return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
       }
       if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
@@ -892,7 +892,7 @@ export class AuthService extends BaseService<AuthRepository> {
       if (!ctx || !ctx.email || ctx.email.toLowerCase() !== record.email.toLowerCase()) {
         throw new AppError(400, 'Invitation propriétaire invalide.');
       }
-      if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified) {
+      if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified || !ctx.restaurantActivationPending) {
         throw new AppError(403, 'Ce compte ne peut pas être activé.');
       }
       if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
@@ -906,7 +906,7 @@ export class AuthService extends BaseService<AuthRepository> {
       }
 
       const activated = await authRepository.activateOwnerAccount(
-        { userId: record.user_id, membershipId: ctx.membershipId, passwordHash },
+        { userId: record.user_id, membershipId: ctx.membershipId, restaurantId: ctx.restaurantId, passwordHash },
         trx,
       );
       if (!activated) throw new AppError(409, 'Ce compte a déjà été activé ou modifié.');
