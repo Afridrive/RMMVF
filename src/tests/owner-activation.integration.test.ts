@@ -206,6 +206,11 @@ test(
 
       const valid = await fixture();
       await t.test('5. Valid activation confirms email and sets the personal password', async () => {
+        const validation = await request(`/api/auth/owner-activation/validate?token=${encodeURIComponent(valid.rawToken)}`);
+        assert.equal(validation.status, 200);
+        assert.equal(validation.data.valid, true);
+        assert.equal(validation.data.email, valid.email);
+        assert.equal(Object.hasOwn(validation.data, 'token'), false);
         const response = await request('/api/auth/owner-activation/activate', {
           method: 'POST',
           body: { token: valid.rawToken, newPassword: 'Personal-Owner-2026!', confirmPassword: 'Personal-Owner-2026!' },
