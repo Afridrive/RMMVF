@@ -591,7 +591,7 @@ export class AuthRepository extends BaseRepository {
         't.deleted_at as tenantDeletedAt',
       )
       .where('u.id', userId)
-      .andWhereColumn('rm.restaurant_id', 'u.tenant_id')
+      .whereRaw('rm.restaurant_id = u.tenant_id')
       .andWhere('rm.role', 'OWNER')
       .orderBy('rm.created_at', 'asc')
       .first()) as {
