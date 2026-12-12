@@ -835,32 +835,39 @@ export class AuthService extends BaseService<AuthRepository> {
   async validateOwnerActivationToken(rawToken: string) {
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     if (!token) return { valid: false, reason: 'MISSING' as const };
-    const record = await runWithBypassRls(() => authRepository.findValidAuthToken(hashAuthToken(token), 'OWNER_ACTIVATION'));
-    if (!record) return { valid: false, reason: 'INVALID' as const };
-    if (record.used_at) return { valid: false, reason: 'USED' as const };
-    if (new Date(record.expires_at).getTime() <= Date.now()) {
-      return { valid: false, reason: 'EXPIRED' as const };
-    }
-    const ctx = await runWithBypassRls(() => authRepository.findOwnerActivationContext(record.user_id));
-    if (!ctx || ctx.email?.toLowerCase() !== record.email.toLowerCase()) {
-      return { valid: false, reason: 'INVALID' as const };
-    }
-    if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified) {
-      return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
-    }
-    if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
-      return { valid: false, reason: 'RESTAURANT_DELETED' as const };
-    }
-    if (ctx.restaurantStatus !== 'ACTIVE' || ctx.tenantStatus !== 'ACTIVE' || ctx.memberStatus !== 'PENDING') {
-      return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
-    }
-    return {
-      valid: true,
-      expiresAt: record.expires_at,
-      ownerName: ctx.fullName,
-      email: record.email,
-      restaurantName: ctx.restaurantName,
-    };
+
+    return runWithBypassRls(() => withTransaction(async (trx) => {
+      const record = await authRepository.findValidAuthToken(
+        hashAuthToken(token),
+        'OWNER_ACTIVATION',
+        trx,
+      );
+      if (!record) return { valid: false, reason: 'INVALID' as const };
+      if (record.used_at) return { valid: false, reason: 'USED' as const };
+      if (new Date(record.expires_at).getTime() <= Date.now()) {
+        return { valid: false, reason: 'EXPIRED' as const };
+      }
+      const ctx = await authRepository.findOwnerActivationContext(record.user_id, trx);
+      if (!ctx || ctx.email?.toLowerCase() !== record.email.toLowerCase()) {
+        return { valid: false, reason: 'INVALID' as const };
+      }
+      if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified) {
+        return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
+      }
+      if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
+        return { valid: false, reason: 'RESTAURANT_DELETED' as const };
+      }
+      if (ctx.restaurantStatus !== 'ACTIVE' || ctx.tenantStatus !== 'ACTIVE' || ctx.memberStatus !== 'PENDING') {
+        return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
+      }
+      return {
+        valid: true,
+        expiresAt: record.expires_at,
+        ownerName: ctx.fullName,
+        email: record.email,
+        restaurantName: ctx.restaurantName,
+      };
+    }));
   }
 
   async activateOwnerAccount(body: Record<string, unknown>) {
