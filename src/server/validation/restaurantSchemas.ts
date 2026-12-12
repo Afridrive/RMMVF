@@ -753,6 +753,11 @@ export const printEscposSchema = z
     sendNetwork: z.boolean().optional(),
     printerHost: z.string().trim().max(253).optional(),
     printerPort: z.number().int().min(1).max(65535).optional(),
+    logoRaster: z.object({
+      widthBytes: z.number().int().min(1).max(72),
+      height: z.number().int().min(1).max(160),
+      dataBase64: z.string().max(16000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+    }).optional(),
   })
   .strip();
 
