@@ -34,7 +34,8 @@ import {
 } from './shared.ts';
 
 export async function getStorefrontContext(slug: string) {
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  return withTransaction(async (trx) => {
+  const resto = await publicRepository.findStorefrontBySlug(slug, trx);
   if (!resto) {
     throw new AppError(404, 'Vitrine restaurant introuvable.');
   }
@@ -47,10 +48,10 @@ export async function getStorefrontContext(slug: string) {
   }
 
   const restaurantId = String(resto.id);
-  const catalog = await mapPublicCatalog(restaurantId);
-  const ratingSummary = await publicRepository.findPublicRatingStats(restaurantId);
-  const waiters = await publicRepository.findServiceWaiterNames(restaurantId);
-  const recentReviews = await publicRepository.findPublicRecentReviews(restaurantId, 15);
+  const catalog = await mapPublicCatalog(restaurantId, trx);
+  const ratingSummary = await publicRepository.findPublicRatingStats(restaurantId, trx);
+  const waiters = await publicRepository.findServiceWaiterNames(restaurantId, trx);
+  const recentReviews = await publicRepository.findPublicRecentReviews(restaurantId, 15, trx);
 
   return {
     restaurant: {
@@ -89,6 +90,7 @@ export async function getStorefrontContext(slug: string) {
     items: catalog.items,
     combos: catalog.combos,
   };
+  });
 }
 
 export async function lookupPublicLoyaltyBySlug(
@@ -104,15 +106,17 @@ export async function lookupPublicLoyaltyBySlug(
     'Trop de vérifications fidélité en peu de temps. Veuillez patienter un instant.',
   );
 
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  return withTransaction(async (trx) => {
+  const resto = await publicRepository.findStorefrontBySlug(slug, trx);
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
-  const info = await resolveLoyaltyForPhone(getKnex(), String(resto.id), phone);
+  const info = await resolveLoyaltyForPhone(trx, String(resto.id), phone);
   if (!info) {
     throw new AppError(400, 'Numéro de téléphone invalide.');
   }
   return info;
+  });
 }
 
 export async function submitStorefrontOrder(
