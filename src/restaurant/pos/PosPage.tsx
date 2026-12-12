@@ -127,7 +127,7 @@ export function PosPage() {
   }, [restaurantId]);
 
   const fetchOnlineData = useCallback(async () => {
-    const [m, tRes, o, cRes, regRes, custRes] = await Promise.all([
+    const [m, tRes, o, cRes, regRes, custRes, settingsRes] = await Promise.all([
       apiFetch<{ categories: MenuCategory[]; items: MenuItem[]; combos?: MenuCombo[] }>(
         '/api/restaurant/menu',
       ),
