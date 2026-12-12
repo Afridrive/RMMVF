@@ -107,7 +107,7 @@ export function RestaurantsAdminPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiFetch<{
+      const res = await apiFetch<{
         id: string;
         ownerActivation: 'PENDING';
         invitationExpiresAt: string;
@@ -116,7 +116,7 @@ export function RestaurantsAdminPage() {
         method: 'POST',
         body: JSON.stringify(form),
       });
-      notify('Restaurant créé. Une invitation sécurisée a été envoyée au propriétaire (validité 30 minutes).', 'success');
+      notify(res.emailStatus === 'SENT' ? 'Restaurant créé. Invitation propriétaire envoyée (lien valable 30 minutes).' : 'Restaurant créé. Invitation non envoyée automatiquement; utilisez « Renvoyer l’invitation » lorsque le service e-mail est disponible.', res.emailStatus === 'SENT' ? 'success' : 'info');
       setShowAdd(false);
       setForm({
         name: '',
