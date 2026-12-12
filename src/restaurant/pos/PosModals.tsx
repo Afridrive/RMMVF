@@ -13,7 +13,7 @@ import { useToast } from '../../components/Toast';
 import { formatFcfa, getPaymentMethodLabel } from '../../utils/format';
 import { executeThermalPrint } from '../../utils/thermalPrint';
 import type { MixedPayPart, PayMode, ReceiptState } from './posTypes';
-import type { Order, PaymentMethod } from '../../types';
+import type { Order, PaymentMethod, Restaurant } from '../../types';
 
 interface PosModalsProps {
   payModalOrder: Order | null;
@@ -34,6 +34,8 @@ interface PosModalsProps {
   busy: boolean;
   onPayOrder: () => void;
   receipt: ReceiptState | null;
+  restaurant: Restaurant | null;
+  receiptPaperWidth: '58mm' | '80mm';
   onCloseReceipt: () => void;
   waPhone: string;
   setWaPhone: (phone: string) => void;
@@ -64,6 +66,8 @@ export function PosModals({
   busy,
   onPayOrder,
   receipt,
+  restaurant,
+  receiptPaperWidth,
   onCloseReceipt,
   waPhone,
   setWaPhone,
@@ -415,7 +419,14 @@ export function PosModals({
       {receipt && (
         <div className="fixed inset-0 z-50 bg-[#0B1220]/70 flex items-center justify-center p-4">
           <div className="bg-[var(--rm-surface)] rounded-2xl border border-[var(--rm-border)] max-w-sm w-full p-6 space-y-4">
-            <div className="text-center space-y-1">
+            <div className="pos-receipt-print-area">
+              <div className="text-center space-y-1">
+                {restaurant?.logoUrl && <img src={restaurant.logoUrl} alt={restaurant.name + ' — logo'} className="pos-receipt-logo mx-auto object-contain" />}
+                <p className="text-sm font-extrabold text-[var(--rm-ink)]">{restaurant?.name || 'Restaurant'}</p>
+                {restaurant?.slogan && <p className="text-[10px] italic text-[var(--rm-ink-muted)]">{restaurant.slogan}</p>}
+                {(restaurant?.phone || restaurant?.city) && <p className="text-[10px] text-[var(--rm-ink-muted)]">{[restaurant.phone, restaurant.city].filter(Boolean).join(' · ')}</p>}
+              </div>
+              <div className="text-center space-y-1">
               <CheckCircle2 className="w-8 h-8 text-[#14B8A6] mx-auto" />
               <h3 className="text-base font-bold text-[var(--rm-ink)]">
                 {t('pos.receiptTitle')}
@@ -454,6 +465,7 @@ export function PosModals({
                   {formatFcfa(receipt.paidAmount)}
                 </span>
               </div>
+            </div>
             </div>
             {receipt.orderId && !receipt.offlinePending && (
               <div className="pt-2 border-t border-[var(--rm-border-subtle)] space-y-2 no-print">
@@ -527,6 +539,8 @@ export function PosModals({
                   try {
                     const out = await executeThermalPrint({
                       kind: 'RECEIPT',
+                      logoUrl: restaurant?.logoUrl || undefined,
+                      paperWidth: receiptPaperWidth,
                       orderNumber: receipt.orderNumber,
                       tableLabel: receipt.tableLabel,
                       customerName: receipt.customerName,
