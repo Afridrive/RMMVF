@@ -119,6 +119,8 @@ export interface Restaurant {
   id: string;
   name: string;
   slug: string;
+  logoUrl?: string;
+  slogan?: string;
   email: string;
   phone: string;
   address: string;
