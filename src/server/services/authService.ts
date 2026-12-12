@@ -835,13 +835,13 @@ export class AuthService extends BaseService<AuthRepository> {
   async validateOwnerActivationToken(rawToken: string) {
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     if (!token) return { valid: false, reason: 'MISSING' as const };
-    const record = await authRepository.findValidAuthToken(hashAuthToken(token), 'OWNER_ACTIVATION');
+    const record = await runWithBypassRls(() => authRepository.findValidAuthToken(hashAuthToken(token), 'OWNER_ACTIVATION'));
     if (!record) return { valid: false, reason: 'INVALID' as const };
     if (record.used_at) return { valid: false, reason: 'USED' as const };
     if (new Date(record.expires_at).getTime() <= Date.now()) {
       return { valid: false, reason: 'EXPIRED' as const };
     }
-    const ctx = await authRepository.findOwnerActivationContext(record.user_id);
+    const ctx = await runWithBypassRls(() => authRepository.findOwnerActivationContext(record.user_id));
     if (!ctx || ctx.email?.toLowerCase() !== record.email.toLowerCase()) {
       return { valid: false, reason: 'INVALID' as const };
     }
@@ -876,7 +876,7 @@ export class AuthService extends BaseService<AuthRepository> {
     const passwordHash = bcrypt.hashSync(newPassword, 12);
     const tokenHash = hashAuthToken(token);
 
-    await withTransaction(async (trx) => {
+    await runWithBypassRls(() => withTransaction(async (trx) => {
       const record = await authRepository.findOwnerActivationTokenForUpdate(tokenHash, trx);
       if (!record || record.used_at || new Date(record.expires_at).getTime() <= Date.now()) {
         throw new AppError(400, 'Lien d’activation propriétaire invalide, expiré ou déjà utilisé.');
@@ -915,7 +915,7 @@ export class AuthService extends BaseService<AuthRepository> {
         targetId: record.user_id,
         details: 'Activation propriétaire par confirmation e-mail et définition du mot de passe.',
       });
-    });
+    }));
 
     return { ok: true, activated: true, loginRequired: true };
   }
