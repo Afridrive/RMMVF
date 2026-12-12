@@ -509,7 +509,17 @@ export async function autoPostOperationalSourceInTx(
     const rf = (await trx('payment_refunds as pr')
       .leftJoin('payments as p', 'p.id', 'pr.payment_id')
       .leftJoin('orders as o', 'o.id', 'pr.order_id')
-      .select('pr.id', 'pr.amount_xof', 'pr.reason', 'pr.created_at', 'p.method', 'o.order_number')
+      .select(
+        'pr.id',
+        'pr.order_id',
+        'pr.amount_xof',
+        'pr.reason',
+        'pr.created_at',
+        'p.method',
+        'o.order_number',
+        'o.total_xof as order_total_xof',
+        'o.tax_xof as order_tax_xof',
+      )
       .where({ 'pr.id': sourceId, 'pr.restaurant_id': rid })
       .first()) as Record<string, unknown> | undefined;
     if (!rf) return false;
@@ -518,6 +528,53 @@ export async function autoPostOperationalSourceInTx(
     const method = String(rf.method || 'CASH');
     const treasuryAcc = acc(resolvePaymentTreasuryCode(method));
     const orderNum = String(rf.order_number || sourceId);
+
+    // Reverse the VAT portion of the original sale as well as its net revenue.
+    // Allocate VAT cumulatively per order so several partial refunds cannot
+    // accumulate rounding drift and a full refund reverses the original tax.
+    const orderGross = Math.max(0, Math.round(Number(rf.order_total_xof || 0)));
+    const orderTax = Math.min(
+      orderGross,
+      Math.max(0, Math.round(Number(rf.order_tax_xof || 0))),
+    );
+    const previousRefundRow = await trx('payment_refunds')
+      .where({ restaurant_id: rid, order_id: String(rf.order_id) })
+      .whereNot('id', sourceId)
+      .sum({ total: 'amount_xof' })
+      .first() as { total: number | string | null } | undefined;
+    const previousRefundGross = Math.max(0, Number(previousRefundRow?.total || 0));
+    const previousTaxReversed = orderGross > 0
+      ? Math.round(Math.min(orderGross, previousRefundGross) * orderTax / orderGross)
+      : 0;
+    const cumulativeTaxReversed = orderGross > 0
+      ? Math.round(Math.min(orderGross, previousRefundGross + amount) * orderTax / orderGross)
+      : 0;
+    const taxRefund = Math.min(amount, Math.max(0, cumulativeTaxReversed - previousTaxReversed));
+    const revenueRefund = amount - taxRefund;
+    const refundLines: InternalLineInput[] = [];
+    if (revenueRefund > 0) {
+      refundLines.push({
+        accountId: acc('701').id,
+        label: String(rf.reason || `Remboursement ventes ${orderNum}`),
+        debitXof: revenueRefund,
+        creditXof: 0,
+      });
+    }
+    if (taxRefund > 0) {
+      refundLines.push({
+        accountId: acc('4431').id,
+        label: `Annulation TVA collectée · ${orderNum}`,
+        debitXof: taxRefund,
+        creditXof: 0,
+      });
+    }
+    refundLines.push({
+      accountId: treasuryAcc.id,
+      label: `Sortie ${method} · Remboursement`,
+      debitXof: 0,
+      creditXof: amount,
+    });
+
     await postJournalEntryTx(
       {
         rid,
@@ -528,10 +585,7 @@ export async function autoPostOperationalSourceInTx(
         sourceType: 'REFUND',
         sourceId,
         createdByUserId: actorUserId,
-        lines: [
-          { accountId: acc('701').id, label: String(rf.reason || `Remboursement ${orderNum}`), debitXof: amount, creditXof: 0 },
-          { accountId: treasuryAcc.id, label: `Sortie ${method} · Remboursement`, debitXof: 0, creditXof: amount },
-        ],
+        lines: refundLines,
       },
       trx,
       byId,
