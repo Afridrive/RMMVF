@@ -1004,60 +1004,25 @@ export async function syncOperationsToAccounting(auth: AuthContext) {
       createdCount += 1;
     }
 
-    // 3. Payment Refunds (Treasury journal TR)
-    const refunds = (await trx('payment_refunds as pr')
-      .leftJoin('payments as p', 'p.id', 'pr.payment_id')
-      .leftJoin('orders as o', 'o.id', 'pr.order_id')
-      .select(
-        'pr.id',
-        'pr.payment_id',
-        'pr.amount_xof',
-        'pr.reason',
-        'pr.created_at',
-        'p.method',
-        'o.order_number',
-      )
-      .where('pr.restaurant_id', rid)
-      .orderBy('pr.created_at', 'asc')) as Array<Record<string, unknown>>;
+    // 3. Payment Refunds (Treasury journal TR). Reuse the same posting path
+    // as real-time refunds so the VAT reversal and rounding allocation match.
+    const refunds = (await trx('payment_refunds')
+      .select('id', 'amount_xof')
+      .where('restaurant_id', rid)
+      .orderBy('created_at', 'asc')) as Array<{ id: string; amount_xof: number }>;
 
     for (const rf of refunds) {
       const id = String(rf.id);
       const amount = Math.max(0, Math.round(Number(rf.amount_xof || 0)));
       if (amount <= 0 || postedKeys.has(`REFUND::${id}`)) continue;
-
-      const method = String(rf.method || paymentMethodById.get(String(rf.payment_id)) || 'CASH');
-      const treasuryAcc = acc(resolvePaymentTreasuryCode(method));
-      const orderNum = String(rf.order_number || id);
-      await postJournalEntryTx(
-        {
-          rid,
-          entryDate: String(rf.created_at).slice(0, 10),
-          journalCode: 'TR',
-          reference: orderNum,
-          description: `Remboursement client · ${orderNum}`,
-          sourceType: 'REFUND',
-          sourceId: id,
-          createdByUserId: auth.userId,
-          lines: [
-            {
-              accountId: acc('701').id,
-              label: String(rf.reason || `Remboursement ${orderNum}`),
-              debitXof: amount,
-              creditXof: 0,
-            },
-            {
-              accountId: treasuryAcc.id,
-              label: `Sortie ${method} · Remboursement`,
-              debitXof: 0,
-              creditXof: amount,
-            },
-          ],
-        },
+      const posted = await autoPostOperationalSourceInTx(
+        { rid, actorUserId: auth.userId, sourceType: 'REFUND', sourceId: id },
         trx,
-        byId,
       );
-      postedKeys.add(`REFUND::${id}`);
-      createdCount += 1;
+      if (posted) {
+        postedKeys.add(`REFUND::${id}`);
+        createdCount += 1;
+      }
     }
 
     // 4. Expenses (excluding PO auto-generated shadow rows, handled by step 5)
