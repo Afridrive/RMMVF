@@ -15,9 +15,9 @@ Dans **Paramètres → Paiements** du restaurant :
 
 Dans le portail Wave Business, enregistrer l’URL de notification :
 
-`https://resto-max.vercel.app/api/public/webhooks/payments/wave`
+`<APP_URL>/api/public/webhooks/payments/wave`
 
-Activer au minimum les événements `checkout.session.completed` et `checkout.session.payment_failed`. Le `wave_launch_url` doit être ouvert dans le navigateur du client, pas dans une WebView intégrée.
+Activer au minimum les événements `checkout.session.completed` et `checkout.session.payment_failed`. L’URL doit être publiquement accessible sans écran SSO ; si les domaines Vercel du projet sont protégés, utiliser un domaine personnalisé public ou ajuster la protection SSO. Le `wave_launch_url` doit être ouvert dans le navigateur du client, pas dans une WebView intégrée.
 
 **Important :** dans cette version, les requêtes sortantes utilisent l’authentification Bearer par clé API. Ne pas activer la signature des requêtes API Wave tant que le champ et le mécanisme de signature sortante dédié ne sont pas ajoutés.
 

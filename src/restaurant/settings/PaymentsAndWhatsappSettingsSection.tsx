@@ -87,7 +87,7 @@ export function PaymentsAndWhatsappSettingsSection({
         {resto.paymentProvider === 'WAVE' && (
           <p className="text-xs text-[var(--rm-ink-muted)]">
             Wave : renseignez la clé API dans « Secret » et le Signing Secret webhook dans « Webhook ».
-            Enregistrez dans le portail Wave l’URL https://resto-max.vercel.app/api/public/webhooks/payments/wave.
+            Enregistrez dans le portail Wave l’URL publique de l’application suivie de /api/public/webhooks/payments/wave. Elle doit être accessible sans écran SSO ; si le domaine Vercel est protégé, utilisez un domaine personnalisé public ou ajustez la protection SSO.
             Utilisez une clé API sans signature des requêtes activée pour cette version.
           </p>
         )}

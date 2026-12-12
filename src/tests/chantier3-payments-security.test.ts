@@ -138,7 +138,7 @@ test('1. Production forbids simulated payments and rejects pay_sim_* tokens', as
       await withTempEnv(
         {
           NODE_ENV: 'production',
-          APP_URL: 'https://resto-max.vercel.app',
+          APP_URL: 'https://resto-max-bali-bd3e.vercel.app',
           JWT_SECRET: 'b'.repeat(32),
           ALLOW_SIMULATED_PAYMENTS: undefined,
           PAYMENT_PUBLIC_KEY: undefined,
