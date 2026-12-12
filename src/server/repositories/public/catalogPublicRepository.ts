@@ -157,6 +157,8 @@ export class CatalogPublicRepository extends BaseRepository {
         'owner_activation_pending',
       )
       .where('slug', slug)
+      .where('owner_activation_pending', false)
+      .whereNull('deleted_at')
       .first()) as Record<string, unknown> | undefined;
   }
 
