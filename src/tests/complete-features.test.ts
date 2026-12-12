@@ -1736,6 +1736,19 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
     .reduce((sum, row) => sum + row.creditTotalXof, 0);
   assert.equal(afterRefundDebit, afterRefundCredit);
 
+  // Re-running the operational sync must not duplicate POS or refund journals.
+  const firstAccountingSync = await req('/api/restaurant/accounting/sync', {
+    method: 'POST',
+    token,
+  });
+  assert.equal(firstAccountingSync.status, 200);
+  const secondAccountingSync = await req('/api/restaurant/accounting/sync', {
+    method: 'POST',
+    token,
+  });
+  assert.equal(secondAccountingSync.status, 200);
+  assert.equal(Number(secondAccountingSync.data.postedCount), 0);
+
   const closeNextRegister = await req('/api/restaurant/pos/register/close', {
     method: 'POST',
     token,
