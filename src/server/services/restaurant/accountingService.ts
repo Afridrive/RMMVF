@@ -537,12 +537,22 @@ export async function autoPostOperationalSourceInTx(
       orderGross,
       Math.max(0, Math.round(Number(rf.order_tax_xof || 0))),
     );
-    const previousRefundRow = await trx('payment_refunds')
+    const previousRefundRows = (await trx('payment_refunds')
+      .select('id', 'amount_xof')
       .where({ restaurant_id: rid, order_id: String(rf.order_id) })
-      .whereNot('id', sourceId)
-      .sum({ total: 'amount_xof' })
-      .first() as { total: number | string | null } | undefined;
-    const previousRefundGross = Math.max(0, Number(previousRefundRow?.total || 0));
+      .andWhere((qb) => {
+        qb.where('created_at', '<', String(rf.created_at)).orWhere((sameTimestamp) => {
+          sameTimestamp
+            .where('created_at', String(rf.created_at))
+            .andWhere('id', '<', sourceId);
+        });
+      })
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')) as Array<{ id: string; amount_xof: number | string }>;
+    const previousRefundGross = previousRefundRows.reduce(
+      (sum, row) => sum + Math.max(0, Number(row.amount_xof || 0)),
+      0,
+    );
     const previousTaxReversed = orderGross > 0
       ? Math.round(Math.min(orderGross, previousRefundGross) * orderTax / orderGross)
       : 0;
@@ -1007,7 +1017,8 @@ export async function syncOperationsToAccounting(auth: AuthContext) {
     const refunds = (await trx('payment_refunds')
       .select('id', 'amount_xof')
       .where('restaurant_id', rid)
-      .orderBy('created_at', 'asc')) as Array<{ id: string; amount_xof: number }>;
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')) as Array<{ id: string; amount_xof: number }>;
 
     for (const rf of refunds) {
       const id = String(rf.id);
