@@ -407,11 +407,12 @@ export async function submitStorefrontOrder(
     ) {
       const payKey = cleanIdempotencyKey ? `${cleanIdempotencyKey}#pay` : null;
       const existingPay = payKey
-        ? await publicRepository.findQrPaymentByIdempotencyKey(restaurantId, payKey)
-        : await publicRepository.findPendingPaymentForOrder(
+        ? await withTransaction((trx) => publicRepository.findQrPaymentByIdempotencyKey(restaurantId, payKey, trx))
+        : await withTransaction((trx) => publicRepository.findPendingPaymentForOrder(
             restaurantId,
             existingOrderId,
-          );
+            trx,
+          ));
       if (existingPay) {
         return {
           deduplicated: true,
@@ -509,10 +510,11 @@ export async function submitStorefrontOrder(
   };
 
   if (cleanIdempotencyKey) {
-    const existing = await publicRepository.findOrderByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findOrderByIdempotencyKey(
       restaurantId,
       cleanIdempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       return handleExistingStorefrontOrder(existing);
     }
@@ -1036,10 +1038,11 @@ export async function payStorefrontOrder(
     ? String(body.idempotencyKey).trim().slice(0, 100)
     : null;
   if (idempotencyKey) {
-    const existing = await publicRepository.findQrPaymentByIdempotencyKey(
+    const existing = await withTransaction((trx) => publicRepository.findQrPaymentByIdempotencyKey(
       order.restaurant_id,
       idempotencyKey,
-    );
+      trx,
+    ));
     if (existing) {
       if (
         String(existing.method) !== method ||
@@ -1059,10 +1062,11 @@ export async function payStorefrontOrder(
     }
   }
 
-  const existingPending = await publicRepository.findPendingPaymentForOrder(
+  const existingPending = await withTransaction((trx) => publicRepository.findPendingPaymentForOrder(
     order.restaurant_id,
     order.id,
-  );
+    trx,
+  ));
   if (existingPending) {
     if (String(existingPending.method) !== method) {
       throw new AppError(
