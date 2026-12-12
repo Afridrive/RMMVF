@@ -587,6 +587,7 @@ export class AuthRepository extends BaseRepository {
         'r.name as restaurantName',
         'r.status as restaurantStatus',
         'r.deleted_at as restaurantDeletedAt',
+        'r.owner_activation_pending as restaurantActivationPending',
         't.status as tenantStatus',
         't.deleted_at as tenantDeletedAt',
       )
@@ -608,13 +609,14 @@ export class AuthRepository extends BaseRepository {
         restaurantName: string;
         restaurantStatus: string;
         restaurantDeletedAt: string | null;
+        restaurantActivationPending: number | boolean;
         tenantStatus: string;
         tenantDeletedAt: string | null;
       } | undefined;
   }
 
   async activateOwnerAccount(
-    params: { userId: string; membershipId: string; passwordHash: string },
+    params: { userId: string; membershipId: string; restaurantId: string; passwordHash: string },
     trx: Knex | Knex.Transaction,
   ) {
     const conn = this.kx(trx);
@@ -637,6 +639,12 @@ export class AuthRepository extends BaseRepository {
       .where({ id: params.membershipId, user_id: params.userId, role: 'OWNER', status: 'PENDING' })
       .update({ status: 'ACTIVE' });
     if (membershipUpdated !== 1) return false;
+    const restaurantUpdated = await conn('restaurants')
+      .where({ id: params.restaurantId, owner_activation_pending: true })
+      .whereNotIn('status', ['SUSPENDED', 'DELETED'])
+      .whereNull('deleted_at')
+      .update({ owner_activation_pending: false });
+    if (restaurantUpdated !== 1) return false;
     return true;
   }
 
