@@ -483,10 +483,11 @@ export function RestaurantsAdminPage() {
             <div className="rounded-lg border border-[var(--rm-border)] p-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[var(--rm-ink)]">Invitation propriétaire</p>
-                <p className="text-[11px] text-[var(--rm-ink-muted)]">Le lien est à usage unique et valable 30 minutes. Aucun mot de passe ni jeton n’est affiché ici.</p>
+                <p className="text-[11px] text-[var(--rm-ink-muted)]">État : <strong>{selected.ownerActivationStatus || "À vérifier"}</strong>. Le lien est à usage unique et valable 30 minutes. Aucun mot de passe ni jeton n’est affiché ici.</p>
               </div>
               <button
                 type="button"
+                disabled={selected.ownerActivationStatus !== 'PENDING'}
                 onClick={async () => {
                   try {
                     const result = await apiFetch<{ emailStatus?: string }>(`/api/superadmin/restaurants/${selected.id}/resend-owner-invitation`, { method: 'POST' });
@@ -495,9 +496,9 @@ export function RestaurantsAdminPage() {
                     notify(error instanceof Error ? error.message : 'Impossible de renvoyer l’invitation.', 'error');
                   }
                 }}
-                className="shrink-0 px-3 py-2 rounded-lg bg-[#182333] text-white text-xs font-semibold"
+                className="shrink-0 px-3 py-2 rounded-lg bg-[#182333] text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                Renvoyer l’invitation
+                {selected.ownerActivationStatus === 'ACTIVE' ? 'Compte activé' : 'Renvoyer l’invitation'}
               </button>
             </div>
 
