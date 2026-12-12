@@ -34,7 +34,7 @@ interface PosModalsProps {
   busy: boolean;
   onPayOrder: () => void;
   receipt: ReceiptState | null;
-  restaurant: Restaurant | null;
+  restaurant: Pick<Restaurant, 'name' | 'logoUrl' | 'slogan' | 'phone' | 'city'> | null;
   receiptPaperWidth: '58mm' | '80mm';
   onCloseReceipt: () => void;
   waPhone: string;
