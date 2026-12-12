@@ -314,7 +314,7 @@ export class OperationsRepository extends BaseRepository {
       )
       .where('restaurant_id', rid)
       .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
-      .andWhereRaw('COALESCE(confirmed_at, created_at) >= ?', [sinceIso])
+      .andWhereRaw('COALESCE(CASE WHEN provider = 'POS' THEN created_at ELSE confirmed_at END, created_at) >= ?', [sinceIso])
       .groupBy('method')) as Array<{
       method: string;
       total: number | string;
@@ -398,7 +398,7 @@ export class OperationsRepository extends BaseRepository {
       )
       .where('restaurant_id', rid)
       .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
-      .whereRaw('substr(COALESCE(confirmed_at, created_at), 1, 10) = ?', [todayDate])
+      .whereRaw('substr(COALESCE(CASE WHEN provider = 'POS' THEN created_at ELSE confirmed_at END, created_at), 1, 10) = ?', [todayDate])
       .groupBy('method')) as Array<{
       method: string;
       total: number | string;
@@ -504,15 +504,15 @@ export class OperationsRepository extends BaseRepository {
 
     const payRows = (await conn('payments')
       .select(
-        conn.raw('substr(COALESCE(confirmed_at, created_at), 1, 10) as day'),
+        conn.raw('substr(COALESCE(CASE WHEN provider = 'POS' THEN created_at ELSE confirmed_at END, created_at), 1, 10) as day'),
         'method',
         conn.raw('COALESCE(SUM(amount_xof), 0) as total'),
         conn.raw('COUNT(*) as cnt'),
       )
       .where('restaurant_id', rid)
       .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
-      .whereRaw('substr(COALESCE(confirmed_at, created_at), 1, 7) = ?', [yearMonth])
-      .groupByRaw('substr(COALESCE(confirmed_at, created_at), 1, 10), method')) as Array<{
+      .whereRaw('substr(COALESCE(CASE WHEN provider = 'POS' THEN created_at ELSE confirmed_at END, created_at), 1, 7) = ?', [yearMonth])
+      .groupByRaw('substr(COALESCE(CASE WHEN provider = 'POS' THEN created_at ELSE confirmed_at END, created_at), 1, 10), method')) as Array<{
       day: string;
       method: string;
       total: number | string;
@@ -633,12 +633,12 @@ export class OperationsRepository extends BaseRepository {
           'p.method',
           'p.status',
           'p.reference',
-          conn.raw('COALESCE(p.confirmed_at, p.created_at) as "createdAt"'),
+          conn.raw('COALESCE(CASE WHEN p.provider = 'POS' THEN p.created_at ELSE p.confirmed_at END, p.created_at) as "createdAt"'),
         )
         .where('p.restaurant_id', rid)
         .whereIn('p.status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
-        .whereRaw('substr(COALESCE(p.confirmed_at, p.created_at), 1, 10) = ?', [selectedDay])
-        .orderByRaw('COALESCE(p.confirmed_at, p.created_at) DESC')) as Array<Record<string, unknown>>;
+        .whereRaw('substr(COALESCE(CASE WHEN p.provider = 'POS' THEN p.created_at ELSE p.confirmed_at END, p.created_at), 1, 10) = ?', [selectedDay])
+        .orderByRaw('COALESCE(CASE WHEN p.provider = 'POS' THEN p.created_at ELSE p.confirmed_at END, p.created_at) DESC')) as Array<Record<string, unknown>>;
 
       dayPayments = rawPayments.map((row) => ({
         id: String(row.id),
