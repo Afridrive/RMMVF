@@ -36,6 +36,7 @@ interface WaiterOrderTabProps {
   orderNotes: string;
   onChangeOrderNotes: (notes: string) => void;
   submittingOrder: boolean;
+  canEncash?: boolean;
   onSubmitOrder: (payImmediately: boolean) => void;
 }
 
@@ -66,6 +67,7 @@ export function WaiterOrderTab({
   orderNotes,
   onChangeOrderNotes,
   submittingOrder,
+  canEncash = true,
   onSubmitOrder,
 }: WaiterOrderTabProps) {
   return (
@@ -421,6 +423,7 @@ export function WaiterOrderTab({
                 >
                   {submittingOrder ? 'Envoi…' : 'Envoyer en cuisine'}
                 </button>
+                {canEncash && (
                 <button
                   type="button"
                   disabled={submittingOrder || cart.length === 0}
@@ -429,6 +432,7 @@ export function WaiterOrderTab({
                 >
                   Envoyer & Encaisser
                 </button>
+                )}
               </div>
             </div>
           </div>
