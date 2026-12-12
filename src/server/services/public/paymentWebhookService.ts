@@ -167,7 +167,7 @@ export async function handleUniversalPaymentWebhook(
   const priorEvent = await publicRepository.findWebhookEventByKey(eventKey);
   if (priorEvent) {
     const priorPayloadHash = String(priorEvent.payload_hash || '');
-    if (priorPayloadHash && priorPayloadHash !== payloadHash) {
+    if (providerEventId && priorPayloadHash && priorPayloadHash !== payloadHash) {
       throw new AppError(409, 'Identifiant d’événement webhook réutilisé avec un contenu différent.');
     }
     if (String(priorEvent.status) === 'PROCESSED') {

@@ -497,6 +497,8 @@ test('2b. Wave native checkout, timestamped raw-body signature, event id dedupli
       .set('Authorization', `Bearer ${token}`)
       .send({ paymentMode: 'LIVE', paymentProvider: 'WAVE' });
     assert.equal(settingsRes.status, 200);
+    const savedPaymentProvider = await getKnex()('restaurants').where('id', restaurantId).first('payment_provider');
+    assert.equal(savedPaymentProvider?.payment_provider, 'WAVE');
 
     const orderRes = await request(app)
       .post(`/api/public/qr/${encodeURIComponent(qrToken)}/orders`)
@@ -560,7 +562,7 @@ test('2b. Wave native checkout, timestamped raw-body signature, event id dedupli
                 amountXof: 10000,
                 idempotencyKey: 'wave-qr-payment-test-0001',
               });
-            assert.equal(payRes.status, 201);
+            assert.equal(payRes.status, 201, JSON.stringify(payRes.body));
             assert.equal(
               payRes.body.checkoutUrl,
               'https://pay.wave.com/c/cos_wave_checkout_001',
