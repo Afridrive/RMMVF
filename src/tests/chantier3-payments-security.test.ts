@@ -520,7 +520,7 @@ test('2b. Wave native checkout, timestamped raw-body signature, event id dedupli
 
     await withTempEnv(
       {
-        APP_ORIGIN: 'https://resto-max.vercel.app',
+        APP_URL: 'https://resto-max.vercel.app',
         PAYMENT_MODE: 'LIVE',
         PAYMENT_GATEWAY_PROVIDER: 'WAVE',
         PAYMENT_SECRET_KEY: apiKey,

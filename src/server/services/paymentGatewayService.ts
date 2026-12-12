@@ -408,6 +408,17 @@ async function createHostedCheckoutSession(params: {
   if (params.provider === 'WAVE' && !waveClientReference) {
     throw new Error('Référence interne établissement/paiement manquante pour Wave.');
   }
+  if (params.provider === 'WAVE') {
+    for (const candidate of [params.returnUrl, params.cancelUrl]) {
+      try {
+        if (new URL(candidate).protocol !== 'https:') {
+          throw new Error('Wave exige des URL de retour HTTPS.');
+        }
+      } catch {
+        throw new Error('Wave exige des URL de retour HTTPS valides.');
+      }
+    }
+  }
 
   const payload =
     params.provider === 'WAVE'
