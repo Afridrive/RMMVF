@@ -632,9 +632,21 @@ test('4. Supplier payments: partial settlement, idempotent replay, concurrency &
   assert.equal(linkedMovements.length, 3);
 
   const accountingEntries = await db('accounting_entries')
+    .select('source_id', 'total_debit_xof', 'total_credit_xof')
     .where({ source_type: 'SUPPLIER_PAYMENT' })
     .whereIn('source_id', paymentIds);
   assert.equal(accountingEntries.length, 3);
+  for (const entry of accountingEntries as Array<{
+    source_id: string;
+    total_debit_xof: number;
+    total_credit_xof: number;
+  }>) {
+    assert.equal(
+      Number(entry.total_debit_xof),
+      Number(entry.total_credit_xof),
+      `Supplier payment ${entry.source_id} must produce a balanced accounting entry`,
+    );
+  }
 });
 test('5. Payroll: staff compensation + clock-in/out -> generate payroll -> pay -> Treasury & SYSCOHADA 661', async () => {
   const token = await loginAs('proprietaire@lesillage.ci');
@@ -944,4 +956,124 @@ test('8. Strict RBAC & cross-tenant isolation on /management/*', async () => {
     },
   });
   assert.equal(crossTenantMv.status, 404);
+});
+
+
+test('9. Cash register Z report preserves counted variance, rejects double close and permits the next session', async () => {
+  const token = await loginAs('proprietaire@lesillage.ci');
+
+  const opened = await req('/api/restaurant/pos/register/open', {
+    method: 'POST',
+    token,
+    body: { openingFloatXof: 10000, notes: 'Test écart de caisse' },
+  });
+  assert.equal(opened.status, 201, JSON.stringify(opened.data));
+
+  const closed = await req('/api/restaurant/pos/register/close', {
+    method: 'POST',
+    token,
+    body: { countedCashXof: 10500, countedMobileXof: 0, countedCardXof: 0 },
+  });
+  assert.equal(closed.status, 200, JSON.stringify(closed.data));
+  const report = closed.data.report as {
+    status: string;
+    expectedCashXof: number;
+    countedCashXof: number;
+    varianceXof: number;
+  };
+  assert.equal(report.status, 'CLOSED');
+  assert.equal(report.expectedCashXof, 10000);
+  assert.equal(report.countedCashXof, 10500);
+  assert.equal(report.varianceXof, 500);
+
+  const duplicateClose = await req('/api/restaurant/pos/register/close', {
+    method: 'POST',
+    token,
+    body: { countedCashXof: 10500 },
+  });
+  assert.equal(duplicateClose.status, 404);
+
+  const nextSession = await req('/api/restaurant/pos/register/open', {
+    method: 'POST',
+    token,
+    body: { openingFloatXof: 2000, notes: 'Session suivante après clôture' },
+  });
+  assert.equal(nextSession.status, 201, JSON.stringify(nextSession.data));
+
+  const finalClose = await req('/api/restaurant/pos/register/close', {
+    method: 'POST',
+    token,
+    body: { countedCashXof: 2000 },
+  });
+  assert.equal(finalClose.status, 200, JSON.stringify(finalClose.data));
+});
+
+test('10. Cash register permissions follow the Owner, Manager, Cashier, Waiter and Kitchen/Bar role ceilings', async () => {
+  const ownerToken = await loginAs('proprietaire@lesillage.ci');
+  const suffix = Date.now();
+
+  const managerCreated = await req('/api/restaurant/staff', {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      fullName: 'Manager test caisse',
+      email: `manager-cash-${suffix}@restomax.test`,
+      password: 'RestoMax2026!',
+      role: 'MANAGER',
+    },
+  });
+  assert.equal(managerCreated.status, 201, JSON.stringify(managerCreated.data));
+
+  const kitchenCreated = await req('/api/restaurant/staff', {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      fullName: 'Cuisine test caisse',
+      email: `kitchen-cash-${suffix}@restomax.test`,
+      password: 'RestoMax2026!',
+      role: 'KITCHEN_BAR',
+    },
+  });
+  assert.equal(kitchenCreated.status, 201, JSON.stringify(kitchenCreated.data));
+
+  const managerToken = await loginAs(`manager-cash-${suffix}@restomax.test`);
+  const kitchenToken = await loginAs(`kitchen-cash-${suffix}@restomax.test`);
+  const cashierToken = await loginAs('caisse@lesillage.ci');
+  const waiterToken = await loginAs('serveur@lesillage.ci');
+
+  for (const allowedToken of [ownerToken, managerToken, cashierToken, waiterToken]) {
+    const state = await req('/api/restaurant/pos/register', { token: allowedToken });
+    assert.equal(state.status, 200);
+  }
+  const kitchenState = await req('/api/restaurant/pos/register', { token: kitchenToken });
+  assert.equal(kitchenState.status, 403);
+
+  for (const deniedToken of [waiterToken, kitchenToken]) {
+    const openDenied = await req('/api/restaurant/pos/register/open', {
+      method: 'POST',
+      token: deniedToken,
+      body: { openingFloatXof: 0 },
+    });
+    assert.equal(openDenied.status, 403);
+    const closeDenied = await req('/api/restaurant/pos/register/close', {
+      method: 'POST',
+      token: deniedToken,
+      body: { countedCashXof: 0 },
+    });
+    assert.equal(closeDenied.status, 403);
+  }
+
+  const openedByCashier = await req('/api/restaurant/pos/register/open', {
+    method: 'POST',
+    token: cashierToken,
+    body: { openingFloatXof: 3000 },
+  });
+  assert.equal(openedByCashier.status, 201, JSON.stringify(openedByCashier.data));
+
+  const closedByManager = await req('/api/restaurant/pos/register/close', {
+    method: 'POST',
+    token: managerToken,
+    body: { countedCashXof: 3000 },
+  });
+  assert.equal(closedByManager.status, 200, JSON.stringify(closedByManager.data));
 });
