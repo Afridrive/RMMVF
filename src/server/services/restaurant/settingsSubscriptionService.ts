@@ -13,6 +13,7 @@ import {
 import {
   buildEscPosKitchenPayload,
   buildEscPosReceiptPayload,
+  insertEscPosRasterLogo,
 } from '../../../shared/escpos.ts';
 import { parseDeliveryZones, parsePickupSlots } from '../pricingEngine.ts';
 import type { StockOutPolicy } from '../../../shared/stockUnits.ts';
@@ -56,6 +57,8 @@ export async function getSettings(rid: string) {
       id: resto.id,
       name: resto.name,
       slug: resto.slug,
+      logoUrl: String(resto.logoUrl || ''),
+      slogan: String(resto.slogan || ''),
       email: resto.email,
       phone: resto.phone,
       address: resto.address,
@@ -509,6 +512,8 @@ export async function updateSettings(auth: AuthContext, body: Record<string, unk
   const rid = auth.restaurantId!;
   const {
     name,
+    logoUrl,
+    slogan,
     phone,
     address,
     city,
@@ -556,6 +561,19 @@ export async function updateSettings(auth: AuthContext, body: Record<string, unk
     resolvedStockOutPolicy = stockOutPolicy;
   }
 
+  let validatedLogoUrl: string | null | undefined;
+  if (logoUrl !== undefined) {
+    const value = typeof logoUrl === 'string' ? logoUrl.trim() : '';
+    const validDataUrl = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+    const validRemoteUrl = /^https?:\/\/[^\s<>"]+$/.test(value);
+    const validLocalPath = /^\/[a-zA-Z0-9._\-\/]+$/.test(value);
+    if (value.length > 600_000 || (value !== '' && !validDataUrl && !validRemoteUrl && !validLocalPath)) {
+      throw new AppError(400, 'Logo invalide. Utilisez une image PNG, JPG ou WebP de moins de 600 Ko après compression.');
+    }
+    validatedLogoUrl = value || null;
+  }
+  const validatedSlogan = typeof slogan === 'string' ? slogan.trim().slice(0, 180) : undefined;
+
   let validatedGatewayUrl: string | undefined;
   if (typeof paymentGatewayUrl === 'string') {
     const trimmedUrl = paymentGatewayUrl.trim();
@@ -590,6 +608,8 @@ export async function updateSettings(auth: AuthContext, body: Record<string, unk
       rid,
       {
         name: name ? String(name).trim() : null,
+        logoUrl: validatedLogoUrl,
+        slogan: validatedSlogan,
         phone: phone !== undefined ? String(phone).trim() : null,
         address: address !== undefined ? String(address).trim() : null,
         city: city ? String(city).trim() : null,
@@ -764,6 +784,33 @@ export async function printEscposTicket(
               ],
         });
 
+  let outputBytes = formatted.bytes;
+  if (kind === 'RECEIPT' && body?.logoRaster && typeof body.logoRaster === 'object') {
+    const raster = body.logoRaster as Record<string, unknown>;
+    const widthBytes = Number(raster.widthBytes);
+    const height = Number(raster.height);
+    const encoded = typeof raster.dataBase64 === 'string' ? raster.dataBase64 : '';
+    if (
+      !Number.isInteger(widthBytes) || widthBytes < 1 || widthBytes > 72 ||
+      !Number.isInteger(height) || height < 1 || height > 160 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length > 16_000
+    ) {
+      throw new AppError(400, 'Données du logo thermique invalides.');
+    }
+    const rasterBytes = Buffer.from(encoded, 'base64');
+    if (
+      rasterBytes.length !== widthBytes * height ||
+      rasterBytes.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')
+    ) {
+      throw new AppError(400, 'Dimensions du logo thermique incohérentes.');
+    }
+    outputBytes = insertEscPosRasterLogo(outputBytes, {
+      widthBytes,
+      height,
+      data: new Uint8Array(rasterBytes),
+    });
+  }
+
   const canOverridePrinterHost = auth.permissions.includes('settings:write');
   const requestedHost =
     canOverridePrinterHost &&
@@ -800,7 +847,7 @@ export async function printEscposTicket(
     mode,
     paperWidth: printer.paperWidth,
     previewText: formatted.previewText,
-    base64Bytes: Buffer.from(formatted.bytes).toString('base64'),
+    base64Bytes: Buffer.from(outputBytes).toString('base64'),
     networkResult,
   };
 }
