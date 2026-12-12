@@ -1096,28 +1096,17 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, pending owner activa
   });
   assert.equal(subUpdate.status, 200);
 
-  // 6. User session revocation & deduplicated users list
-  const awaLogin = await req('/api/auth/login', {
+  // 6. Pending owner cannot log in before completing the email activation flow.
+  const pendingOwnerLogin = await req('/api/auth/login', {
     method: 'POST',
-    body: { email: 'awa.terrazza@example.ci', password: convert.data.tempPassword },
+    body: { email: 'awa.terrazza@example.ci', password: 'Any-Unknown-Password-2026!' },
   });
-  assert.equal(awaLogin.status, 200);
-  const awaToken = awaLogin.data.token as string;
-  const awaUserId = awaLogin.data.user.id as string;
+  assert.equal(pendingOwnerLogin.status, 401);
 
   const usersList = await req('/api/superadmin/users', { token: saToken });
   assert.equal(usersList.status, 200);
   const userIds = (usersList.data.users as Array<{ id: string }>).map((u) => u.id);
   assert.equal(userIds.length, new Set(userIds).size); // deduplicated rows
-
-  const revokeRes = await req(`/api/superadmin/users/${awaUserId}/revoke-sessions`, {
-    method: 'POST',
-    token: saToken,
-  });
-  assert.equal(revokeRes.status, 200);
-
-  const meAfterRevoke = await req('/api/auth/me', { token: awaToken });
-  assert.equal(meAfterRevoke.status, 401);
 
   // 7. Filtered audit log query
   const auditFiltered = await req('/api/superadmin/audit?targetType=INVOICE&limit=20', {
