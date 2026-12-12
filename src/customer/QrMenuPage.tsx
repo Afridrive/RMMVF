@@ -54,6 +54,9 @@ interface QrPayload {
     id: string;
     name: string;
     slug?: string;
+    logoUrl?: string;
+    slogan?: string;
+    phone?: string;
     city: string;
     currency: string;
     taxRatePercent?: number;
@@ -607,11 +610,16 @@ export function QrMenuPage() {
       {/* Compact Sticky Top Header */}
       <header className="sticky top-0 z-30 bg-[#182333] dark:bg-[#0F172A] border-b border-white/10 text-white px-4 py-3.5 shadow-sm">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-base font-extrabold truncate">
-              {data.restaurant.name}
-            </h1>
-            <p className="text-xs text-slate-300 truncate">
+          <div className="flex min-w-0 items-center gap-3">
+            {data.restaurant.logoUrl && (
+              <img src={data.restaurant.logoUrl} alt={data.restaurant.name + ' — logo'} className="h-10 w-10 shrink-0 rounded-lg bg-white object-contain p-1" />
+            )}
+            <div className="min-w-0">
+              <h1 className="text-base font-extrabold truncate">
+                {data.restaurant.name}
+              </h1>
+              {data.restaurant.slogan && <p className="text-[11px] text-orange-200 truncate">{data.restaurant.slogan}</p>}
+              <p className="text-xs text-slate-300 truncate">
               {data.table.label} · {data.table.zone}
               {data.restaurant.openingHours
                 ? ` · ${data.restaurant.openingHours}`
@@ -619,7 +627,8 @@ export function QrMenuPage() {
               {data.ratingSummary && data.ratingSummary.total > 0
                 ? ` · ★ ${data.ratingSummary.avgRating.toFixed(1)} (${data.ratingSummary.total} avis)`
                 : ''}
-            </p>
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
