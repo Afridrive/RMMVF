@@ -83,7 +83,7 @@ async function createReviewForTrackedOrder(
         ? 'STOREFRONT_ORDER'
         : 'QR_ORDER';
 
-    const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
+    const created = await publicRepository.insertCustomerReview({
       restaurantId: ordRow.restaurant_id,
       orderId: String(order.id),
       orderNumber: String(order.order_number),
@@ -168,7 +168,7 @@ export async function submitQrServiceRating(
     String(body?.customerName || 'Client salle').trim().slice(0, 80) || 'Client salle';
   const restaurantId = String(qrRow.restaurant_id);
 
-  const created = await publicRepository.insertCustomerReview({
+  const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
     restaurantId,
     orderId: null,
     orderNumber: '',
@@ -209,7 +209,7 @@ export async function submitStorefrontServiceRating(
     'Client en ligne';
   const restaurantId = String(resto.id);
 
-  const created = await publicRepository.insertCustomerReview({
+  const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
     restaurantId,
     orderId: null,
     orderNumber: '',
@@ -222,12 +222,12 @@ export async function submitStorefrontServiceRating(
     waiterName: parsed.waiterName,
     channel: 'STOREFRONT_SERVICE',
     comment: parsed.comment,
-  });
+  }, trx));
 
   broadcastRestaurantEvent(restaurantId, 'review:created', { review: created });
   return {
     review: created,
-    ratingSummary: await publicRepository.findPublicRatingStats(restaurantId),
+    ratingSummary: await withTransaction((trx) => publicRepository.findPublicRatingStats(restaurantId, trx)),
   };
 }
 
@@ -263,7 +263,7 @@ export async function submitPublicServiceRatingBySlug(
   slug: string,
   body: Record<string, unknown>,
 ) {
-  const resto = await publicRepository.findActiveRestaurantBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findActiveRestaurantBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Restaurant introuvable.');
   }
@@ -283,7 +283,7 @@ export async function submitPublicServiceRatingBySlug(
     'Salle / Lien public';
   const restaurantId = String(resto.id);
 
-  const created = await publicRepository.insertCustomerReview({
+  const created = await withTransaction((trx) => publicRepository.insertCustomerReview({
     restaurantId,
     orderId: null,
     orderNumber: '',
@@ -296,7 +296,7 @@ export async function submitPublicServiceRatingBySlug(
     waiterName: parsed.waiterName,
     channel: 'PUBLIC_LINK',
     comment: parsed.comment,
-  });
+  }, trx));
 
   broadcastRestaurantEvent(restaurantId, 'review:created', { review: created });
   return {
