@@ -489,7 +489,6 @@ export async function sendAuthTransactionalEmail(params: {
       subject,
       text,
       html,
-      ...(logoAttachments.length ? { attachments: logoAttachments } : {}),
     });
     return { dispatched: true, status: 'SENT', recipients: [recipient] };
   } catch (err) {
@@ -632,6 +631,7 @@ export async function sendB2bInvoiceEmail(
       subject,
       text,
       html,
+      ...(logoAttachments.length ? { attachments: logoAttachments } : {}),
     });
     return { dispatched: true, status: 'SENT', recipients: [recipient] };
   } catch (err) {
