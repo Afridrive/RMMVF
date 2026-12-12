@@ -154,7 +154,7 @@ export async function submitStorefrontOrder(
     throw new AppError(400, 'Votre panier est vide.');
   }
 
-  const resto = await publicRepository.findStorefrontBySlug(slug);
+  const resto = await withTransaction((trx) => publicRepository.findStorefrontBySlug(slug, trx));
   if (!resto) {
     throw new AppError(404, 'Vitrine restaurant introuvable.');
   }
@@ -925,7 +925,7 @@ export async function trackStorefrontOrder(
   orderId: string,
   trackingToken = '',
 ) {
-  const result = await publicRepository.findTrackedStorefrontOrder(slug, orderId);
+  const result = await withTransaction((trx) => publicRepository.findTrackedStorefrontOrder(slug, orderId, trx));
   if (!result) {
     throw new AppError(404, 'Commande introuvable.');
   }
@@ -1004,7 +1004,7 @@ export async function payStorefrontOrder(
     throw new AppError(400, 'Moyen de paiement mobile ou carte invalide.');
   }
 
-  const order = await publicRepository.findOrderForStorefrontPayment(slug, orderId);
+  const order = await withTransaction((trx) => publicRepository.findOrderForStorefrontPayment(slug, orderId, trx));
   if (!order) {
     throw new AppError(404, 'Commande en ligne introuvable.');
   }
