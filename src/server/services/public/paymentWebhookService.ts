@@ -187,6 +187,27 @@ export async function handleUniversalPaymentWebhook(
     }
   }
 
+  // Wave may send payment_failed events without amount/currency fields and may
+  // send several failed attempts before a later successful attempt. A failure
+  // notification is informational: acknowledge it without closing the payment.
+  if (providerName === 'WAVE' && eventType === 'checkout.session.payment_failed') {
+    await publicRepository.recordWebhookEvent({
+      id: generateId('whev'),
+      provider: providerName,
+      eventKey,
+      providerToken: paymentToken || null,
+      targetType: 'ORDER_PAYMENT',
+      targetId: waveTargetId || null,
+      restaurantId: hintedRestaurantId || null,
+      status: 'IGNORED',
+      amountXof: reportedTotalRaw !== undefined ? Math.round(reportedTotalRaw) : null,
+      currency: reportedCurrency || null,
+      payloadHash,
+      now: nowIso,
+    });
+    return { ok: true, ignored: true, status: 'pending' };
+  }
+
   if (reportedCurrency !== 'XOF') {
     await publicRepository.recordWebhookEvent({
       id: generateId('whev'),

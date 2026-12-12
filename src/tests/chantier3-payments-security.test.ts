@@ -580,6 +580,33 @@ test('2b. Wave native checkout, timestamped raw-body signature, event id dedupli
         const paymentId = capturedClientReference.split(':')[1];
         assert.ok(paymentId.startsWith('pay_'));
 
+        const failedAttempt = {
+          id: 'EV_wave_ci_failed_0001',
+          type: 'checkout.session.payment_failed',
+          data: {
+            id: 'cos_wave_checkout_001',
+            payment_status: 'failed',
+            checkout_status: 'failed',
+          },
+        };
+        const failedRawBody = JSON.stringify(failedAttempt);
+        const failedTimestamp = String(Math.floor(Date.now() / 1000));
+        const failedSignature = crypto
+          .createHmac('sha256', webhookSecret)
+          .update(failedTimestamp + failedRawBody)
+          .digest('hex');
+        const failedRes = await request(app)
+          .post('/api/public/webhooks/payments/wave')
+          .set('Content-Type', 'application/json')
+          .set('Wave-Signature', `t=${failedTimestamp},v1=${failedSignature}`)
+          .send(failedRawBody);
+        assert.equal(failedRes.status, 200, JSON.stringify(failedRes.body));
+        assert.equal(failedRes.body.ignored, true);
+        const stillPending = await request(app).get(
+          `/api/public/qr/${encodeURIComponent(qrToken)}/orders/${encodeURIComponent(orderId)}`,
+        );
+        assert.equal(stillPending.body.order.paidXof, 0);
+
         const event = {
           id: 'EV_wave_ci_0001',
           type: 'checkout.session.completed',
