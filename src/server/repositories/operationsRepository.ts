@@ -506,20 +506,36 @@ export class OperationsRepository extends BaseRepository {
       .select(
         conn.raw('substr(created_at, 1, 10) as day'),
         'method',
-        'status',
         conn.raw('COALESCE(SUM(amount_xof), 0) as total'),
-        conn.raw('COALESCE(SUM(refunded_amount_xof), 0) as refunded_total'),
         conn.raw('COUNT(*) as cnt'),
       )
       .where('restaurant_id', rid)
+      .whereIn('status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
       .whereRaw('substr(created_at, 1, 7) = ?', [yearMonth])
-      .groupByRaw('substr(created_at, 1, 10), method, status')) as Array<{
+      .groupByRaw('substr(created_at, 1, 10), method')) as Array<{
       day: string;
       method: string;
-      status: string;
       total: number | string;
-      refunded_total: number | string;
       cnt: number | string;
+    }>;
+
+    const refundRows = (await conn('payment_refunds as pr')
+      .join('payments as p', function () {
+        this.on('p.id', '=', 'pr.payment_id').andOn(
+          'p.restaurant_id',
+          '=',
+          'pr.restaurant_id',
+        );
+      })
+      .select(
+        conn.raw('substr(pr.created_at, 1, 10) as day'),
+        conn.raw('COALESCE(SUM(pr.amount_xof), 0) as total'),
+      )
+      .where('pr.restaurant_id', rid)
+      .whereRaw('substr(pr.created_at, 1, 7) = ?', [yearMonth])
+      .groupByRaw('substr(pr.created_at, 1, 10)')) as Array<{
+      day: string;
+      total: number | string;
     }>;
 
     const orderRows = (await conn('orders')
@@ -558,22 +574,21 @@ export class OperationsRepository extends BaseRepository {
       return existing;
     };
 
+    // Keep the original collection on the payment date, even if it is refunded later.
     for (const row of payRows) {
       const entry = ensureDay(String(row.day));
-      const amt = Number(row.total || 0);
-      const refundedAmt = Number(row.refunded_total || 0);
-      if (row.status === 'REFUNDED') {
-        entry.refundsXof += amt;
-      } else if (row.status === 'PAID' || row.status === 'PARTIALLY_REFUNDED') {
-        entry.collectedXof += amt;
-        if (row.status === 'PARTIALLY_REFUNDED') {
-          entry.refundsXof += refundedAmt;
-        }
-        entry.paymentsCount += Number(row.cnt || 0);
-        if (row.method === 'CASH') entry.cashXof += amt;
-        else if (row.method === 'CARD') entry.cardXof += amt;
-        else entry.mobileXof += amt;
-      }
+      const amount = Number(row.total || 0);
+      entry.collectedXof += amount;
+      entry.paymentsCount += Number(row.cnt || 0);
+      if (row.method === 'CASH') entry.cashXof += amount;
+      else if (row.method === 'CARD') entry.cardXof += amount;
+      else entry.mobileXof += amount;
+    }
+
+    // Attribute each refund to the date on which the refund was actually recorded.
+    for (const row of refundRows) {
+      const entry = ensureDay(String(row.day));
+      entry.refundsXof += Number(row.total || 0);
     }
 
     for (const row of orderRows) {
@@ -583,13 +598,13 @@ export class OperationsRepository extends BaseRepository {
     }
 
     const days = Array.from(byDay.values())
-      .map((d) => ({ ...d, netXof: d.collectedXof - d.refundsXof }))
+      .map((day) => ({ ...day, netXof: day.collectedXof - day.refundsXof }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    const monthTotalCollectedXof = days.reduce((s, d) => s + d.collectedXof, 0);
-    const monthTotalRefundsXof = days.reduce((s, d) => s + d.refundsXof, 0);
-    const monthOrdersCount = days.reduce((s, d) => s + d.ordersCount, 0);
-    const monthPaymentsCount = days.reduce((s, d) => s + d.paymentsCount, 0);
+    const monthTotalCollectedXof = days.reduce((sum, day) => sum + day.collectedXof, 0);
+    const monthTotalRefundsXof = days.reduce((sum, day) => sum + day.refundsXof, 0);
+    const monthOrdersCount = days.reduce((sum, day) => sum + day.ordersCount, 0);
+    const monthPaymentsCount = days.reduce((sum, day) => sum + day.paymentsCount, 0);
 
     let dayPayments: RevenueCalendarDayPayment[] = [];
     if (selectedDay) {
@@ -611,8 +626,8 @@ export class OperationsRepository extends BaseRepository {
         .select(
           'p.id',
           'p.order_id as orderId',
-          conn.raw("COALESCE(o.order_number, '—') as \"orderNumber\""),
-          conn.raw("COALESCE(o.customer_name, 'Client') as \"customerName\""),
+          conn.raw("COALESCE(o.order_number, '—') as \\"orderNumber\\""),
+          conn.raw("COALESCE(o.customer_name, 'Client') as \\"customerName\\""),
           'dt.label as tableLabel',
           'p.amount_xof as amountXof',
           'p.method',
@@ -621,20 +636,21 @@ export class OperationsRepository extends BaseRepository {
           'p.created_at as createdAt',
         )
         .where('p.restaurant_id', rid)
+        .whereIn('p.status', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])
         .whereRaw('substr(p.created_at, 1, 10) = ?', [selectedDay])
         .orderBy('p.created_at', 'desc')) as Array<Record<string, unknown>>;
 
-      dayPayments = rawPayments.map((r) => ({
-        id: String(r.id),
-        orderId: String(r.orderId || ''),
-        orderNumber: String(r.orderNumber || '—'),
-        customerName: String(r.customerName || 'Client'),
-        tableLabel: r.tableLabel ? String(r.tableLabel) : null,
-        amountXof: Number(r.amountXof || 0),
-        method: String(r.method || 'CASH') as PaymentMethod,
-        status: String(r.status || 'PAID') as RevenueCalendarDayPayment['status'],
-        reference: String(r.reference || ''),
-        createdAt: String(r.createdAt),
+      dayPayments = rawPayments.map((row) => ({
+        id: String(row.id),
+        orderId: String(row.orderId || ''),
+        orderNumber: String(row.orderNumber || '—'),
+        customerName: String(row.customerName || 'Client'),
+        tableLabel: row.tableLabel ? String(row.tableLabel) : null,
+        amountXof: Number(row.amountXof || 0),
+        method: String(row.method || 'CASH') as PaymentMethod,
+        status: String(row.status || 'PAID') as RevenueCalendarDayPayment['status'],
+        reference: String(row.reference || ''),
+        createdAt: String(row.createdAt),
       }));
     }
 
