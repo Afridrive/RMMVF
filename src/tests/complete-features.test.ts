@@ -1670,28 +1670,33 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   await getKnex()('restaurants')
     .where({ id: orderTenant.restaurant_id })
     .update({ auto_accounting_sync: 0 });
-  const cashRefund = await req(`/api/restaurant/payments/${cashPayment.id}/refund`, {
-    method: 'POST',
-    token,
-    body: { reason: 'Remboursement intégral cash différé', idempotencyKey: 'refund_cash_later_session_1' },
-  });
-  await getKnex()('restaurants')
-    .where({ id: orderTenant.restaurant_id })
-    .update({ auto_accounting_sync: 1 });
+  let cashRefund: Awaited<ReturnType<typeof req>>;
+  let firstAccountingSync: Awaited<ReturnType<typeof req>>;
+  let secondAccountingSync: Awaited<ReturnType<typeof req>>;
+  try {
+    cashRefund = await req(`/api/restaurant/payments/${cashPayment.id}/refund`, {
+      method: 'POST',
+      token,
+      body: { reason: 'Remboursement intégral cash différé', idempotencyKey: 'refund_cash_later_session_1' },
+    });
+    firstAccountingSync = await req('/api/restaurant/accounting/sync', {
+      method: 'POST',
+      token,
+    });
+    secondAccountingSync = await req('/api/restaurant/accounting/sync', {
+      method: 'POST',
+      token,
+    });
+  } finally {
+    await getKnex()('restaurants')
+      .where({ id: orderTenant.restaurant_id })
+      .update({ auto_accounting_sync: 1 });
+  }
   assert.equal(cashRefund.status, 200);
   assert.equal(cashRefund.data.refundAmountXof, secondHalf);
   assert.equal(cashRefund.data.status, 'REFUNDED');
-
-  const firstAccountingSync = await req('/api/restaurant/accounting/sync', {
-    method: 'POST',
-    token,
-  });
   assert.equal(firstAccountingSync.status, 200);
   assert.ok(Number(firstAccountingSync.data.postedCount) >= 1);
-  const secondAccountingSync = await req('/api/restaurant/accounting/sync', {
-    method: 'POST',
-    token,
-  });
   assert.equal(secondAccountingSync.status, 200);
   assert.equal(Number(secondAccountingSync.data.postedCount), 0);
 
