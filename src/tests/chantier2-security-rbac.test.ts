@@ -361,6 +361,18 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
     assert.equal(alphaOrderRes.status, 201);
     const alphaOrderId = alphaOrderRes.body.order.id as string;
 
+    const waiterCannotEncash = await request(app)
+      .post(`/api/restaurant/orders/${alphaOrderId}/pay`)
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({ amountXof: 5000, method: 'CASH', idempotencyKey: 'waiter-payment-denied-001' });
+    assert.equal(waiterCannotEncash.status, 403);
+
+    const waiterCannotCancel = await request(app)
+      .patch(`/api/restaurant/orders/${alphaOrderId}/status`)
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({ status: 'CANCELLED' });
+    assert.equal(waiterCannotCancel.status, 403);
+
     // Kitchen may advance its own line, but cannot use global order status
     // transitions or cancel the order.
     const alphaItemId = alphaOrderRes.body.order.items[0].id as string;
