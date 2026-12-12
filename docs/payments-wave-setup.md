@@ -2,7 +2,7 @@
 
 ## État de l’intégration
 
-L’adaptateur Wave natif crée une session Checkout, vérifie son état auprès de l’API Wave et traite les webhooks signés. Les tests automatisés utilisent des réponses simulées ; l’intégration ne doit pas être déclarée validée en sandbox tant que les identifiants de test du compte marchand n’ont pas été fournis et testés.
+L’adaptateur Wave natif crée une session Checkout, vérifie son état auprès de l’API Wave et traite les webhooks signés. Les tests automatisés utilisent des réponses simulées et l’origine HTTPS de production simulée ; l’intégration ne doit pas être déclarée validée en sandbox tant que les identifiants de test du compte marchand n’ont pas été fournis et testés.
 
 ## Configuration
 
