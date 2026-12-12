@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { generateId, getKnex } from '../../db.ts';
+import { generateId } from '../../db.ts';
 import { withTransaction } from '../../knex.ts';
 import { createOrderTrackingToken, recordAudit } from '../../auth.ts';
 import { publicRepository } from '../../repositories/publicRepository.ts';
