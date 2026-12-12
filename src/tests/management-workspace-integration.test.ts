@@ -200,13 +200,14 @@ test('1c. Online payment is attributed to the cash session and revenue day when 
   const restaurant = await db('restaurants')
     .where({ slug: 'le-sillage-lagune' })
     .first('id') as { id: string } | undefined;
-  assert.ok(restaurant?.id);
+  const restaurantId = String(restaurant?.id || '');
+  assert.ok(restaurantId);
 
   const paymentId = 'pay_register_delayed_confirmation_001';
   const checkoutCreatedAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   await db('payments').insert({
     id: paymentId,
-    restaurant_id: restaurant.id,
+    restaurant_id: restaurantId,
     order_id: order.id,
     amount_xof: amountXof,
     method: 'WAVE',
@@ -240,8 +241,10 @@ test('1c. Online payment is attributed to the cash session and revenue day when 
 
   const state = await req('/api/restaurant/pos/register', { token });
   assert.equal(state.status, 200);
-  assert.equal(state.data.liveTotals.expectedMobileXof, amountXof);
-  assert.equal(state.data.dailySummary.mobileXof, amountXof);
+  const liveTotals = state.data.liveTotals as { expectedMobileXof: number };
+  const dailySummary = state.data.dailySummary as { mobileXof: number };
+  assert.equal(liveTotals.expectedMobileXof, amountXof);
+  assert.equal(dailySummary.mobileXof, amountXof);
   const calendar = state.data.calendar as {
     dayPayments: Array<{ id: string; amountXof: number; createdAt: string }>;
   };
