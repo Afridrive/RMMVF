@@ -154,6 +154,12 @@ publicRouter.post(
 );
 
 publicRouter.post(
+  '/webhooks/payments/:provider',
+  publicRateLimit({ scope: 'payment-webhook', maxAttempts: 300, windowMs: 60_000, message: 'Trop de notifications de paiement reçues.' }),
+  validateBody(paymentWebhookSchema),
+  publicController.handlePaymentWebhook,
+);
+publicRouter.post(
   '/webhooks/payments',
   publicRateLimit({ scope: 'payment-webhook', maxAttempts: 300, windowMs: 60_000, message: 'Trop de notifications de paiement reçues.' }),
   validateBody(paymentWebhookSchema),

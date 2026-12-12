@@ -199,6 +199,9 @@ export class SuperadminRepository extends BaseRepository {
           `(SELECT u.email FROM restaurant_members rm JOIN users u ON u.id = rm.user_id WHERE rm.restaurant_id = r.id AND rm.role = 'OWNER' LIMIT 1) as "ownerEmail"`,
         ),
         conn.raw(
+          `(SELECT CASE WHEN u.status <> 'ACTIVE' THEN u.status WHEN u.activation_pending = 1 OR rm.status = 'PENDING' THEN 'PENDING' WHEN rm.status = 'ACTIVE' THEN 'ACTIVE' ELSE rm.status END FROM restaurant_members rm JOIN users u ON u.id = rm.user_id WHERE rm.restaurant_id = r.id AND rm.role = 'OWNER' LIMIT 1) as "ownerActivationStatus"`,
+        ),
+        conn.raw(
           `(SELECT COUNT(*) FROM orders o WHERE o.restaurant_id = r.id) as "ordersCount"`,
         ),
         conn.raw(
@@ -432,6 +435,22 @@ export class SuperadminRepository extends BaseRepository {
       .first()) as { id: string; code: string; name: string; trial_days: number };
   }
 
+  async findPendingOwnerActivation(restaurantId: string, trx?: Knex | Knex.Transaction) {
+    return (await this.kx(trx)('users as u')
+      .join('restaurant_members as rm', 'rm.user_id', 'u.id')
+      .join('restaurants as r', 'r.id', 'rm.restaurant_id')
+      .select('u.id as userId', 'u.email', 'u.full_name as fullName', 'r.name as restaurantName', 'r.status as restaurantStatus', 'r.deleted_at as restaurantDeletedAt', 'r.owner_activation_pending as restaurantActivationPending', 'u.status as userStatus', 'u.activation_pending as activationPending', 'rm.status as memberStatus')
+      .where('rm.restaurant_id', restaurantId)
+      .andWhere('rm.role', 'OWNER')
+      .orderBy('rm.created_at', 'asc')
+      .forUpdate()
+      .first()) as {
+        userId: string; email: string; fullName: string; restaurantName: string;
+        restaurantStatus: string; restaurantDeletedAt: string | null; restaurantActivationPending: number | boolean;
+        userStatus: string; activationPending: number | boolean; memberStatus: string;
+      } | undefined;
+  }
+
   async createRestaurantAdmin(
     params: {
       rid: string;
@@ -442,7 +461,6 @@ export class SuperadminRepository extends BaseRepository {
       phone: string;
       city: string;
       ownerName: string;
-      passwordHash: string;
       planId: string;
       now: string;
       periodEnd: string;
@@ -458,6 +476,7 @@ export class SuperadminRepository extends BaseRepository {
       phone: params.phone,
       city: params.city,
       status: 'ACTIVE',
+      owner_activation_pending: true,
       created_at: params.now,
     });
 
@@ -482,15 +501,16 @@ export class SuperadminRepository extends BaseRepository {
       id: params.uid,
       tenant_id: params.rid,
       email: params.cleanEmail,
-      password_hash: params.passwordHash,
+      password_hash: '!',
       full_name: params.ownerName,
       phone: params.phone,
       role: 'OWNER',
       global_role: 'USER',
       permissions_json: '[]',
       status: 'ACTIVE',
-      email_verified: 1,
-      email_verified_at: params.now,
+      activation_pending: 1,
+      email_verified: 0,
+      email_verified_at: null,
       created_at: params.now,
     });
 
@@ -500,7 +520,7 @@ export class SuperadminRepository extends BaseRepository {
       user_id: params.uid,
       role: 'OWNER',
       custom_permissions_json: '[]',
-      status: 'ACTIVE',
+      status: 'PENDING',
       created_at: params.now,
     });
 

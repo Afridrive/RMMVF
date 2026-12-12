@@ -32,6 +32,7 @@ interface WaiterAlertsTabProps {
   onAckCall: (callId: string) => void;
   onAckNotification: (notifId: string) => void;
   onPayOrder: (order: Order) => void;
+  canEncash?: boolean;
 }
 
 export function WaiterAlertsTab({
@@ -41,6 +42,7 @@ export function WaiterAlertsTab({
   onAckCall,
   onAckNotification,
   onPayOrder,
+  canEncash = true,
 }: WaiterAlertsTabProps) {
   return (
     <section data-testid="waiter-tab-alerts" className="space-y-4">
@@ -203,7 +205,7 @@ export function WaiterAlertsTab({
                     )}
 
                     <div className="flex items-center gap-2 pt-1">
-                      {canPayThis && matchOrder && (
+                      {canEncash && canPayThis && matchOrder && (
                         <button
                           type="button"
                           onClick={() => onPayOrder(matchOrder)}

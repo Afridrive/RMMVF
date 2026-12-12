@@ -21,6 +21,7 @@ await jest.unstable_mockModule('../services/paymentGatewayService.ts', () => ({
   }),
   signUniversalWebhookPayload: jest.fn(() => 'mock-signature'),
   verifyUniversalWebhookSignature: jest.fn(async () => true),
+  verifyWaveWebhookSignature: jest.fn(async () => false),
   validateGatewayApiUrl: jest.fn(async (url: string) => ({ ok: true, url: new URL(url) })),
   validateGatewayApiUrlSyntax: jest.fn((url: string) => ({ ok: true, url: new URL(url) })),
 }));

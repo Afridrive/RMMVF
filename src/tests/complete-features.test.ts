@@ -524,6 +524,27 @@ test('5. Stocks edit/delete & Purchase Orders receipt stock increment', async ()
     .find((m) => m.stockName === 'Huile de palme raffinée' && m.movementType === 'PURCHASE');
   assert.equal(movement?.quantityDelta, 10);
 
+  // A repeated receipt is rejected and must not duplicate inventory or accounting.
+  const duplicateReceipt = await req(`/api/restaurant/purchase-orders/${poId}/status`, {
+    method: 'PATCH',
+    token,
+    body: { status: 'RECEIVED' },
+  });
+  assert.equal(duplicateReceipt.status, 409);
+  const afterDuplicateReceipt = await req('/api/restaurant/stocks', { token });
+  const unchangedStock = (afterDuplicateReceipt.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((stock) => stock.id === stockId);
+  assert.equal(unchangedStock?.quantity, 15);
+  const purchaseMovements = (afterDuplicateReceipt.data.movements as Array<{ stockId?: string; stockName: string; movementType: string }>)
+    .filter((row) => row.stockName === 'Huile de palme raffinée' && row.movementType === 'PURCHASE');
+  assert.equal(purchaseMovements.length, 1);
+
+  const accountingAfterReceipt = await req('/api/restaurant/accounting', { token });
+  assert.equal(accountingAfterReceipt.status, 200);
+  const poEntries = (accountingAfterReceipt.data.entries as Array<{ sourceType: string; sourceId: string }>)
+    .filter((entry) => entry.sourceType === 'PURCHASE_ORDER' && entry.sourceId === poId);
+  assert.equal(poEntries.length, 1);
+
   const delStock = await req(`/api/restaurant/stocks/${stockId}`, {
     method: 'DELETE',
     token,
@@ -951,7 +972,7 @@ test('9. Dedicated POS PIN operators, waiter/cashier fast switching & email veri
   assert.equal(meAfterVerify.data.user.emailVerified, true);
 });
 
-test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password, atomic invoice activation, CRUD & SSRF guard', async () => {
+test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, pending owner activation, atomic invoice activation, CRUD & SSRF guard', async () => {
   const saLogin = await req('/api/auth/login', {
     method: 'POST',
     body: { email: 'superadmin@restomax.ci', password: 'RestoMax2026!' },
@@ -967,7 +988,7 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password
   assert.equal(typeof dash.data.kpis.trialExpiringSoonCount, 'number');
   assert.ok(Array.isArray(dash.data.monthlyPlatformSeries));
 
-  // 2. Lead conversion with legacy 'PRO' maps to 'PROFESSIONNEL', sets random password (not hardcoded) & verified email
+  // 2. Lead conversion with legacy 'PRO' maps to 'PROFESSIONNEL' and never exposes credentials before owner activation
   const leadRes = await req('/api/public/demo-requests', {
     method: 'POST',
     body: {
@@ -994,9 +1015,9 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password
   });
   assert.equal(convert.status, 201);
   assert.equal(convert.data.planCode, 'PROFESSIONNEL');
-  assert.ok(convert.data.tempPassword);
-  assert.notEqual(convert.data.tempPassword, 'RestoMax2026!');
-  assert.ok(convert.data.previewResetToken);
+  assert.equal(convert.data.ownerActivation, 'PENDING');
+  assert.equal(Object.hasOwn(convert.data, 'tempPassword'), false);
+  assert.equal(Object.hasOwn(convert.data, 'previewResetToken'), false);
 
   const convertedRid = convert.data.restaurantId as string;
   const detail = await req(`/api/superadmin/restaurants/${convertedRid}`, { token: saToken });
@@ -1010,7 +1031,7 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password
     usersCheck.data.users as Array<{ id: string; email: string; emailVerified: boolean }>
   ).find((u) => u.email === 'awa.terrazza@example.ci');
   assert.ok(awaUserRow);
-  assert.equal(awaUserRow!.emailVerified, true);
+  assert.equal(awaUserRow!.emailVerified, false);
 
   // 3. Edit restaurant profile
   const patchRest = await req(`/api/superadmin/restaurants/${convertedRid}`, {
@@ -1096,28 +1117,17 @@ test('10. Super-Admin upgrades: PRO->PROFESSIONNEL mapping, random temp password
   });
   assert.equal(subUpdate.status, 200);
 
-  // 6. User session revocation & deduplicated users list
-  const awaLogin = await req('/api/auth/login', {
+  // 6. Pending owner cannot log in before completing the email activation flow.
+  const pendingOwnerLogin = await req('/api/auth/login', {
     method: 'POST',
-    body: { email: 'awa.terrazza@example.ci', password: convert.data.tempPassword },
+    body: { email: 'awa.terrazza@example.ci', password: 'Any-Unknown-Password-2026!' },
   });
-  assert.equal(awaLogin.status, 200);
-  const awaToken = awaLogin.data.token as string;
-  const awaUserId = awaLogin.data.user.id as string;
+  assert.equal(pendingOwnerLogin.status, 401);
 
   const usersList = await req('/api/superadmin/users', { token: saToken });
   assert.equal(usersList.status, 200);
   const userIds = (usersList.data.users as Array<{ id: string }>).map((u) => u.id);
   assert.equal(userIds.length, new Set(userIds).size); // deduplicated rows
-
-  const revokeRes = await req(`/api/superadmin/users/${awaUserId}/revoke-sessions`, {
-    method: 'POST',
-    token: saToken,
-  });
-  assert.equal(revokeRes.status, 200);
-
-  const meAfterRevoke = await req('/api/auth/me', { token: awaToken });
-  assert.equal(meAfterRevoke.status, 401);
 
   // 7. Filtered audit log query
   const auditFiltered = await req('/api/superadmin/audit?targetType=INVOICE&limit=20', {
@@ -1520,14 +1530,79 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   assert.equal(mixedPay.status, 201);
   assert.equal(mixedPay.data.fullyPaid, true);
   assert.equal(mixedPay.data.payments.length, 2);
+  const wavePayment = mixedPay.data.payments[0] as { id: string; amountXof: number; method: string };
+  const cashPayment = mixedPay.data.payments[1] as { id: string; amountXof: number; method: string };
+  assert.equal(wavePayment.method, 'WAVE');
+  assert.equal(wavePayment.amountXof, 6500);
+  assert.equal(cashPayment.method, 'CASH');
+  assert.equal(cashPayment.amountXof, secondHalf);
 
-  // Close register and check Z-report
+  // Payment idempotency: same payload replays the same receipts; changed payload is rejected.
+  const replayPayment = await req(`/api/restaurant/orders/${ordId}/pay`, {
+    method: 'POST',
+    token,
+    body: {
+      payments: [
+        { method: 'WAVE', amountXof: firstHalf },
+        { method: 'CASH', amountXof: secondHalf },
+      ],
+      idempotencyKey: 'mixed_pay_test_1',
+    },
+  });
+  assert.equal(replayPayment.status, 200);
+  assert.equal(replayPayment.data.deduplicated, true);
+  assert.deepEqual(
+    (replayPayment.data.payments as Array<{ id: string }>).map((payment) => payment.id),
+    [wavePayment.id, cashPayment.id],
+  );
+  const changedReplay = await req(`/api/restaurant/orders/${ordId}/pay`, {
+    method: 'POST',
+    token,
+    body: {
+      payments: [
+        { method: 'WAVE', amountXof: 6000 },
+        { method: 'CASH', amountXof: 5500 },
+      ],
+      idempotencyKey: 'mixed_pay_test_1',
+    },
+  });
+  assert.equal(changedReplay.status, 409);
+
+  // Close register and reconcile each payment channel against the source receipts.
   const regState = await req('/api/restaurant/pos/register', { token });
   assert.equal(regState.status, 200);
   assert.ok(regState.data.activeSession);
   const expCash = Number(regState.data.liveTotals.expectedCashXof);
   const expMob = Number(regState.data.liveTotals.expectedMobileXof);
   const expCard = Number(regState.data.liveTotals.expectedCardXof);
+  assert.equal(expCash, 25000 + secondHalf, 'Cash expected must include only the cash payment plus opening float');
+  assert.equal(expMob, firstHalf, 'Mobile expected must match the Wave receipt');
+  assert.equal(expCard, 0);
+  assert.equal(Number(regState.data.liveTotals.totalSalesXof), ordTotal);
+  assert.equal(Number(regState.data.liveTotals.refundsXof), 0);
+
+  // The POS order, both payment legs and their treasury journals must reconcile.
+  const accountingBeforeRefund = await req('/api/restaurant/accounting', { token });
+  assert.equal(accountingBeforeRefund.status, 200);
+  const accountingEntries = accountingBeforeRefund.data.entries as Array<{
+    sourceType: string; sourceId: string; totalDebitXof: number; totalCreditXof: number;
+    lines: Array<{ accountCode: string; debitXof: number; creditXof: number }>;
+  }>;
+  const orderJournal = accountingEntries.find((entry) => entry.sourceType === 'ORDER' && entry.sourceId === ordId);
+  assert.ok(orderJournal);
+  assert.equal(orderJournal!.totalDebitXof, ordTotal);
+  assert.equal(orderJournal!.totalCreditXof, ordTotal);
+  const waveJournal = accountingEntries.find((entry) => entry.sourceType === 'PAYMENT' && entry.sourceId === wavePayment.id);
+  const cashJournal = accountingEntries.find((entry) => entry.sourceType === 'PAYMENT' && entry.sourceId === cashPayment.id);
+  assert.ok(waveJournal);
+  assert.ok(cashJournal);
+  assert.ok(waveJournal!.lines.some((line) => line.accountCode === '531' && line.debitXof === firstHalf));
+  assert.ok(cashJournal!.lines.some((line) => line.accountCode === '571' && line.debitXof === secondHalf));
+  assert.equal(
+    (accountingBeforeRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
+      .reduce((sum, row) => sum + row.debitTotalXof - row.creditTotalXof, 0),
+    0,
+  );
 
   const closeReg = await req('/api/restaurant/pos/register/close', {
     method: 'POST',
@@ -1542,6 +1617,178 @@ test('12. Cash Register Z-Report, Mixed/Split Payments, OptionGroups & QR Table 
   assert.equal(closeReg.status, 200);
   assert.ok(String(closeReg.data.report.zNumber).startsWith('Z-'));
   assert.equal(closeReg.data.report.varianceXof, 0);
+  assert.equal(Number(closeReg.data.report.expectedCashXof), 25000 + secondHalf);
+  assert.equal(Number(closeReg.data.report.expectedMobileXof), firstHalf);
+
+  // A refund made in a later session belongs to that later session and refund date,
+  // not to the original collection date.
+  const priorDay = new Date(Date.parse(`${regState.data.dailySummary.date}T00:00:00.000Z`) - 86_400_000)
+    .toISOString().slice(0, 10);
+  await getKnex()('payments')
+    .where({ id: wavePayment.id })
+    .update({ created_at: `${priorDay}T12:00:00.000Z` });
+
+  const openNextRegister = await req('/api/restaurant/pos/register/open', {
+    method: 'POST',
+    token,
+    body: { openingFloatXof: 10000, notes: 'Service suivant' },
+  });
+  assert.equal(openNextRegister.status, 201);
+
+  const beforeRefundState = await req('/api/restaurant/pos/register', { token });
+  const refund = await req(`/api/restaurant/payments/${wavePayment.id}/refund`, {
+    method: 'POST',
+    token,
+    body: { amountXof: 1500, reason: 'Test rapprochement remboursement différé', idempotencyKey: 'refund_later_session_1' },
+  });
+  assert.equal(refund.status, 200);
+  assert.equal(refund.data.refundAmountXof, 1500);
+  assert.equal(refund.data.remainingRefundableXof, 5000);
+
+  const refundReplay = await req(`/api/restaurant/payments/${wavePayment.id}/refund`, {
+    method: 'POST',
+    token,
+    body: { amountXof: 1500, reason: 'Test rapprochement remboursement différé', idempotencyKey: 'refund_later_session_1' },
+  });
+  assert.equal(refundReplay.status, 200);
+  assert.equal(refundReplay.data.deduplicated, true);
+
+  const refundMismatch = await req(`/api/restaurant/payments/${wavePayment.id}/refund`, {
+    method: 'POST',
+    token,
+    body: { amountXof: 2000, reason: 'Autre motif', idempotencyKey: 'refund_later_session_1' },
+  });
+  assert.equal(refundMismatch.status, 409);
+
+  // A full cash refund must remain a gross collection on the payment date
+  // and be recorded as an outflow on the later refund date. Pause automatic
+  // accounting for this refund, then verify an explicit sync still backfills it.
+  const orderTenant = await getKnex()('orders')
+    .select('restaurant_id')
+    .where({ id: ordId })
+    .first() as { restaurant_id: string };
+  await getKnex()('restaurants')
+    .where({ id: orderTenant.restaurant_id })
+    .update({ auto_accounting_sync: 0 });
+  let cashRefund: Awaited<ReturnType<typeof req>>;
+  let firstAccountingSync: Awaited<ReturnType<typeof req>>;
+  let secondAccountingSync: Awaited<ReturnType<typeof req>>;
+  try {
+    cashRefund = await req(`/api/restaurant/payments/${cashPayment.id}/refund`, {
+      method: 'POST',
+      token,
+      body: { reason: 'Remboursement intégral cash différé', idempotencyKey: 'refund_cash_later_session_1' },
+    });
+    firstAccountingSync = await req('/api/restaurant/accounting/sync', {
+      method: 'POST',
+      token,
+    });
+    secondAccountingSync = await req('/api/restaurant/accounting/sync', {
+      method: 'POST',
+      token,
+    });
+  } finally {
+    await getKnex()('restaurants')
+      .where({ id: orderTenant.restaurant_id })
+      .update({ auto_accounting_sync: 1 });
+  }
+  assert.equal(cashRefund.status, 200);
+  assert.equal(cashRefund.data.refundAmountXof, secondHalf);
+  assert.equal(cashRefund.data.status, 'REFUNDED');
+  assert.equal(firstAccountingSync.status, 200);
+  assert.ok(Number(firstAccountingSync.data.postedCount) >= 1);
+  assert.equal(secondAccountingSync.status, 200);
+  assert.equal(Number(secondAccountingSync.data.postedCount), 0);
+
+  const afterRefundState = await req('/api/restaurant/pos/register', { token });
+  assert.equal(afterRefundState.status, 200);
+  assert.equal(Number(afterRefundState.data.liveTotals.expectedCashXof), 10000 - secondHalf);
+  assert.equal(Number(afterRefundState.data.liveTotals.expectedMobileXof), -1500);
+  assert.equal(Number(afterRefundState.data.liveTotals.expectedCardXof), 0);
+  assert.equal(Number(afterRefundState.data.liveTotals.totalSalesXof), 0);
+  assert.equal(Number(afterRefundState.data.liveTotals.refundsXof), 1500 + secondHalf);
+  assert.equal(
+    Number(afterRefundState.data.dailySummary.collectedXof),
+    Number(beforeRefundState.data.dailySummary.collectedXof),
+    'A refund must not rewrite the original collection date',
+  );
+  assert.equal(
+    Number(afterRefundState.data.dailySummary.refundsXof),
+    Number(beforeRefundState.data.dailySummary.refundsXof) + 1500 + secondHalf,
+    'A refund must be recognized on its actual posting date',
+  );
+  assert.equal(
+    Number(afterRefundState.data.globalSummary.collectedXof),
+    Number(beforeRefundState.data.globalSummary.collectedXof),
+  );
+  assert.equal(
+    Number(afterRefundState.data.globalSummary.refundsXof),
+    Number(beforeRefundState.data.globalSummary.refundsXof) + 1500 + secondHalf,
+  );
+
+  const todayCalendar = await req(
+    `/api/restaurant/pos/register/calendar?month=${regState.data.dailySummary.date.slice(0, 7)}&day=${regState.data.dailySummary.date}`,
+    { token },
+  );
+  assert.equal(todayCalendar.status, 200);
+  const todayCalendarDay = (todayCalendar.data.days as Array<{ date: string; refundsXof: number }>)
+    .find((day) => day.date === regState.data.dailySummary.date);
+  assert.ok(todayCalendarDay);
+  assert.equal(todayCalendarDay!.refundsXof, Number(beforeRefundState.data.dailySummary.refundsXof) + 1500 + secondHalf);
+
+  const priorDayCalendar = await req(
+    `/api/restaurant/pos/register/calendar?month=${priorDay.slice(0, 7)}&day=${priorDay}`,
+    { token },
+  );
+  assert.equal(priorDayCalendar.status, 200);
+  assert.ok(
+    (priorDayCalendar.data.dayPayments as Array<{ id: string }>).some((payment) => payment.id === wavePayment.id),
+    'The original Wave collection must remain on its collection date',
+  );
+
+  const accountingAfterRefund = await req('/api/restaurant/accounting', { token });
+  const refundJournals = (accountingAfterRefund.data.entries as Array<{
+    sourceType: string; sourceId: string; totalDebitXof: number; totalCreditXof: number;
+    lines: Array<{ accountCode: string; debitXof: number; creditXof: number }>;
+  }>).filter((entry) => entry.sourceType === 'REFUND');
+  const waveRefundJournal = refundJournals.find((entry) => entry.totalDebitXof === 1500);
+  const cashRefundJournal = refundJournals.find((entry) => entry.totalDebitXof === secondHalf);
+  assert.ok(waveRefundJournal);
+  assert.ok(cashRefundJournal);
+  assert.equal(waveRefundJournal!.totalCreditXof, 1500);
+  assert.equal(cashRefundJournal!.totalCreditXof, secondHalf);
+  assert.ok(waveRefundJournal!.lines.some((line) => line.accountCode === '531' && line.creditXof === 1500));
+  assert.ok(cashRefundJournal!.lines.some((line) => line.accountCode === '571' && line.creditXof === secondHalf));
+  const orderTaxRow = await getKnex()('orders')
+    .select('tax_xof')
+    .where({ id: ordId })
+    .first() as { tax_xof: number } | undefined;
+  const expectedTaxReversal = Math.round(
+    (1500 + secondHalf) * Number(orderTaxRow?.tax_xof || 0) / ordTotal,
+  );
+  const actualTaxReversal = refundJournals.reduce(
+    (sum, journal) => sum + journal.lines
+      .filter((line) => line.accountCode === '4431')
+      .reduce((lineSum, line) => lineSum + line.debitXof, 0),
+    0,
+  );
+  assert.equal(actualTaxReversal, expectedTaxReversal, 'Refund journals must reverse the proportional VAT collected');
+  const afterRefundDebit = (accountingAfterRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
+    .reduce((sum, row) => sum + row.debitTotalXof, 0);
+  const afterRefundCredit = (accountingAfterRefund.data.trialBalance as Array<{ debitTotalXof: number; creditTotalXof: number }>)
+    .reduce((sum, row) => sum + row.creditTotalXof, 0);
+  assert.equal(afterRefundDebit, afterRefundCredit);
+
+  const closeNextRegister = await req('/api/restaurant/pos/register/close', {
+    method: 'POST',
+    token,
+    body: { countedCashXof: 10000 - secondHalf, countedMobileXof: 0, countedCardXof: 0, notes: 'Remboursements différés rapprochés' },
+  });
+  assert.equal(closeNextRegister.status, 200);
+  assert.equal(Number(closeNextRegister.data.report.refundsXof), 1500 + secondHalf);
+  assert.equal(Number(closeNextRegister.data.report.expectedCashXof), 10000 - secondHalf);
+  assert.equal(Number(closeNextRegister.data.report.expectedMobileXof), -1500);
+  assert.equal(Number(closeNextRegister.data.report.varianceXof), 1500);
 
   // QR Waiter/Bill call -> list -> acknowledge
   const tablesRes = await req('/api/restaurant/tables', { token });
@@ -2141,8 +2388,8 @@ test('17. Public home reservation modal API: restaurant list, configurable base 
   assert.equal(restoreDeposit.status, 200);
 });
 
-test('18. Waiter payment validation (pos:pay) and WAITER_ORDER notifications with full orderDetails on assigned & unassigned tables', async () => {
-  // 1. Waiter can validate order payments without 403
+test('18. Waiter cannot encash; WAITER_ORDER notifications include full orderDetails on assigned & unassigned tables', async () => {
+  // 1. Waiter role has no encashment permission
   const ownerLogin = await req('/api/auth/login', {
     method: 'POST',
     body: { email: 'proprietaire@lesillage.ci', password: 'RestoMax2026!' },
@@ -2157,11 +2404,12 @@ test('18. Waiter payment validation (pos:pay) and WAITER_ORDER notifications wit
   });
   assert.equal(waiterSwitch.status, 200);
   const waiterToken = waiterSwitch.data.token as string;
-  assert.ok(
+  assert.equal(
     (waiterSwitch.data.user.permissions as string[]).includes('pos:pay'),
+    false,
   );
 
-  // Create order for unassigned table tbl_2 and pay as WAITER
+  // Create order for unassigned table tbl_2; a waiter must not encash it.
   const qrContextBeforeCleanup = await req('/api/public/qr/sillage-table-01-v1');
   assert.equal(qrContextBeforeCleanup.status, 200);
   // Clear any open QR visit left on the shared fixture table by earlier tests.
@@ -2191,7 +2439,7 @@ test('18. Waiter payment validation (pos:pay) and WAITER_ORDER notifications wit
       body: { amountXof: 6000, method: 'CASH' },
     },
   );
-  assert.equal(waiterPay.status, 201);
+  assert.equal(waiterPay.status, 403);
 
   // Unassigned table still generated a WAITER_ORDER notification with orderDetails for the waiter
   const waiterNotifs1 = await req('/api/restaurant/notifications', {
@@ -2582,4 +2830,204 @@ test('23. Reservation lifecycle rejects backward transitions and keeps terminal 
   const statusById = new Map(rows.map((row: { id: string; status: string }) => [row.id, row.status]));
   assert.equal(statusById.get(confirmedId), 'SEATED');
   assert.equal(statusById.get(cancelledId), 'CANCELLED');
+});
+
+test('24. SYSCOHADA accounting rejects unbalanced entries and prevents duplicate reversals', async () => {
+  const login = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'proprietaire@lesillage.ci', password: 'RestoMax2026!' },
+  });
+  assert.equal(login.status, 200);
+  const token = login.data.token as string;
+
+  const workspace = await req('/api/restaurant/accounting', { token });
+  assert.equal(workspace.status, 200);
+  const accounts = workspace.data.accounts as Array<{ id: string; code: string }>;
+  const cash = accounts.find((account) => account.code === '571');
+  const revenue = accounts.find((account) => account.code === '701');
+  assert.ok(cash?.id, 'Default SYSCOHADA cash account must exist');
+  assert.ok(revenue?.id, 'Default SYSCOHADA revenue account must exist');
+
+  const entryDate = new Date().toISOString().slice(0, 10);
+  const baseBody = {
+    entryDate,
+    journalCode: 'OD',
+    reference: 'QA-SYSCOHADA-001',
+    description: 'Vérification comptable automatisée',
+  };
+
+  const unbalanced = await req('/api/restaurant/accounting/entries', {
+    method: 'POST',
+    token,
+    body: {
+      ...baseBody,
+      lines: [
+        { accountId: cash.id, label: 'Débit test', debitXof: 2500, creditXof: 0 },
+        { accountId: revenue.id, label: 'Crédit test', debitXof: 0, creditXof: 2000 },
+      ],
+    },
+  });
+  assert.equal(unbalanced.status, 400);
+
+  const posted = await req('/api/restaurant/accounting/entries', {
+    method: 'POST',
+    token,
+    body: {
+      ...baseBody,
+      lines: [
+        { accountId: cash.id, label: 'Débit test', debitXof: 2500, creditXof: 0 },
+        { accountId: revenue.id, label: 'Crédit test', debitXof: 0, creditXof: 2500 },
+      ],
+    },
+  });
+  assert.equal(posted.status, 201);
+  const entry = posted.data.entry as { id: string; totalDebitXof: number; totalCreditXof: number };
+  assert.ok(entry.id);
+  assert.equal(entry.totalDebitXof, 2500);
+  assert.equal(entry.totalCreditXof, 2500);
+
+  const reversal = await req(`/api/restaurant/accounting/entries/${entry.id}/reverse`, {
+    method: 'POST',
+    token,
+  });
+  assert.equal(reversal.status, 201);
+  assert.equal(reversal.data.entry.totalDebitXof, 2500);
+  assert.equal(reversal.data.entry.totalCreditXof, 2500);
+
+  const duplicateReversal = await req(`/api/restaurant/accounting/entries/${entry.id}/reverse`, {
+    method: 'POST',
+    token,
+  });
+  assert.equal(duplicateReversal.status, 409);
+
+  const refreshed = await req('/api/restaurant/accounting', { token });
+  assert.equal(refreshed.status, 200);
+  const original = (refreshed.data.entries as Array<{ id: string; status: string }>)
+    .find((row) => row.id === entry.id);
+  assert.equal(original?.status, 'REVERSED');
+  const debitTotal = (refreshed.data.trialBalance as Array<{ debitTotalXof: number }>)
+    .reduce((sum, row) => sum + row.debitTotalXof, 0);
+  const creditTotal = (refreshed.data.trialBalance as Array<{ creditTotalXof: number }>)
+    .reduce((sum, row) => sum + row.creditTotalXof, 0);
+  assert.equal(debitTotal, creditTotal, 'Trial balance must remain balanced after reversal');
+});
+
+test('25. POS recipe stock consumption, unit conversion, idempotent order replay and cancellation restoration', async () => {
+  const login = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'proprietaire@lesillage.ci', password: 'RestoMax2026!' },
+  });
+  assert.equal(login.status, 200);
+  const token = login.data.token as string;
+
+  const stockCreated = await req('/api/restaurant/stocks', {
+    method: 'POST',
+    token,
+    body: {
+      name: 'Lait recette POS conversion test',
+      unit: 'L',
+      quantity: 2,
+      minThreshold: 0,
+      unitCostXof: 900,
+      manualTracking: false,
+    },
+  });
+  assert.equal(stockCreated.status, 201);
+  const stockId = String(stockCreated.data.id);
+
+  const menu = await req('/api/restaurant/menu', { token });
+  const categoryId = String(menu.data.categories[0].id);
+  const menuItem = await req('/api/restaurant/menu/items', {
+    method: 'POST',
+    token,
+    body: {
+      categoryId,
+      name: 'Boisson recette 250 ml',
+      priceXof: 2500,
+      available: true,
+      recipeLines: [{ stockId, quantityPerUnit: 250, recipeUnit: 'ml' }],
+    },
+  });
+  assert.equal(menuItem.status, 201);
+  const menuItemId = String(menuItem.data.id);
+
+  const orderBody = {
+    orderType: 'TAKEAWAY',
+    customerName: 'Test consommation recette',
+    idempotencyKey: 'recipe_stock_order_once_25',
+    items: [{ menuItemId, quantity: 2 }],
+  };
+  const order = await req('/api/restaurant/orders', {
+    method: 'POST',
+    token,
+    body: orderBody,
+  });
+  assert.equal(order.status, 201);
+  const orderId = String(order.data.order.id);
+  const orderNumber = String(order.data.order.orderNumber);
+
+  const afterOrder = await req('/api/restaurant/stocks', { token });
+  const consumedStock = (afterOrder.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(consumedStock?.quantity, 1.5, '2 portions x 250 ml must consume exactly 0.5 L');
+
+  const duplicateOrder = await req('/api/restaurant/orders', {
+    method: 'POST',
+    token,
+    body: orderBody,
+  });
+  assert.equal(duplicateOrder.status, 200);
+  assert.equal(duplicateOrder.data.deduplicated, true);
+  assert.equal(duplicateOrder.data.order.id, orderId);
+
+  const afterReplay = await req('/api/restaurant/stocks', { token });
+  const unchangedStock = (afterReplay.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(unchangedStock?.quantity, 1.5, 'An idempotent order replay must not deduct ingredients twice');
+
+  const orderMovements = (afterReplay.data.movements as Array<{
+    stockName: string; movementType: string; quantityDelta: number; reason: string;
+  }>).filter((movement) =>
+    movement.stockName === 'Lait recette POS conversion test' &&
+    movement.movementType === 'AUTO_ORDER' &&
+    movement.reason.includes(orderNumber),
+  );
+  assert.equal(orderMovements.length, 1);
+  assert.equal(Number(orderMovements[0].quantityDelta), -0.5);
+
+  const cancel = await req(`/api/restaurant/orders/${orderId}/status`, {
+    method: 'PATCH',
+    token,
+    body: { status: 'CANCELLED' },
+  });
+  assert.equal(cancel.status, 200);
+
+  const afterCancel = await req('/api/restaurant/stocks', { token });
+  const restoredStock = (afterCancel.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(restoredStock?.quantity, 2, 'Cancelling an unstarted order must restore consumed ingredients');
+
+  const allMovements = (afterCancel.data.movements as Array<{
+    stockName: string; movementType: string; quantityDelta: number; reason: string;
+  }>).filter((movement) =>
+    movement.stockName === 'Lait recette POS conversion test' &&
+    movement.reason.includes(orderNumber),
+  );
+  assert.equal(allMovements.filter((movement) => movement.movementType === 'AUTO_ORDER').length, 1);
+  assert.equal(allMovements.filter((movement) => movement.movementType === 'CANCEL_RESTORE').length, 1);
+  assert.equal(
+    Number(allMovements.find((movement) => movement.movementType === 'CANCEL_RESTORE')?.quantityDelta),
+    0.5,
+  );
+
+  const duplicateCancel = await req(`/api/restaurant/orders/${orderId}/status`, {
+    method: 'PATCH',
+    token,
+    body: { status: 'CANCELLED' },
+  });
+  assert.equal(duplicateCancel.status, 409);
+  const afterDuplicateCancel = await req('/api/restaurant/stocks', { token });
+  const finalStock = (afterDuplicateCancel.data.stocks as Array<{ id: string; quantity: number }>)
+    .find((row) => row.id === stockId);
+  assert.equal(finalStock?.quantity, 2, 'A repeated cancellation must not restore stock twice');
 });

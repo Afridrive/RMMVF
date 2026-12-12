@@ -1,3 +1,4 @@
+
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   BrowserRouter,
@@ -77,9 +78,17 @@ const VerifyEmailPage = lazy(() =>
     default: m.VerifyEmailPage,
   })),
 );
+const ActivateOwnerPage = lazy(() =>
+  import('./auth/ActivateOwnerPage').then((m) => ({ default: m.ActivateOwnerPage })),
+);
 const ActivateStaffPage = lazy(() =>
   import('./auth/ActivateStaffPage').then((m) => ({
     default: m.ActivateStaffPage,
+  })),
+);
+const ActivateInitialSuperAdminPage = lazy(() =>
+  import('./auth/ActivateInitialSuperAdminPage').then((m) => ({
+    default: m.ActivateInitialSuperAdminPage,
   })),
 );
 
@@ -573,9 +582,14 @@ export default function App() {
                     element={<ResetPasswordPage />}
                   />
                   <Route path="/verifier-email" element={<VerifyEmailPage />} />
+                  <Route path="/activation-proprietaire" element={<ActivateOwnerPage />} />
                   <Route
                     path="/activer-compte"
                     element={<ActivateStaffPage />}
+                  />
+                  <Route
+                    path="/activation-superadmin"
+                    element={<ActivateInitialSuperAdminPage />}
                   />
 
                   {/* Guest Mobile-First QR & Storefront Routes */}

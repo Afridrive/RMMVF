@@ -49,6 +49,7 @@ export function PosPage() {
   const { t } = useTranslation();
   const { notify } = useToast();
   const { user, can } = useAuth();
+  const canEncash = can('pos:pay');
   const restaurantId = user?.restaurantId || 'default';
 
   const [categories, setCategories] = useState<MenuCategory[]>([]);
@@ -328,6 +329,10 @@ export function PosPage() {
   }, [loadData]);
 
   const openPayModalForOrder = (ord: Order, due: number) => {
+    if (!canEncash) {
+      notify('Vous pouvez préparer les commandes, mais seul le caissier peut encaisser.', 'info');
+      return;
+    }
     setPayModalOrder(ord);
     setPayMode('SINGLE');
     setPayAmount(due);
@@ -555,6 +560,10 @@ export function PosPage() {
   };
 
   const submitOrder = async (payImmediately: boolean) => {
+    if (payImmediately && !canEncash) {
+      notify('Vous ne disposez pas du droit d’encaissement.', 'error');
+      return;
+    }
     if (cart.length === 0) return;
     setBusy(true);
     const idempotencyKey = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -746,7 +755,10 @@ export function PosPage() {
   };
 
   const handlePayOrder = async () => {
-    if (!payModalOrder) return;
+    if (!canEncash || !payModalOrder) {
+      notify('Vous ne disposez pas du droit d’encaissement.', 'error');
+      return;
+    }
     setBusy(true);
     const idempotencyKey = `pay-${payModalOrder.id}-${Date.now()}`;
 
@@ -1030,6 +1042,7 @@ export function PosPage() {
         pendingCount={pendingCount}
         failedCount={failedCount}
         syncing={syncing}
+        canEncash={canEncash}
         onNewCustomerShortcut={handleNewCustomerShortcut}
         onCancelShortcut={handleCancelShortcut}
         onOpenRegisterModal={(tab) => {
@@ -1187,6 +1200,7 @@ export function PosPage() {
             offlinePayments={offlinePayments}
             isOnline={isOnline}
             syncing={syncing}
+            canEncash={canEncash}
             onOpenPayModal={openPayModalForOrder}
             onRetryOfflineEntry={(id) => void handleRetryOfflineEntry(id)}
             onDeleteOfflineEntry={(id) => void handleDeleteOfflineEntry(id)}
@@ -1197,6 +1211,7 @@ export function PosPage() {
             openOrders={openOrders}
             focusCheckout={focusCheckout}
             pendingPayTotalsByOrderId={pendingPayTotalsByOrderId}
+            canEncash={canEncash}
             onOpenPayModal={openPayModalForOrder}
           />
         </div>
@@ -1226,6 +1241,7 @@ export function PosPage() {
           discountXof={discountXof}
           setDiscountXof={setDiscountXof}
           netTotal={netTotal}
+          canEncash={canEncash}
           busy={busy}
           isOnline={isOnline}
           onSubmitOrder={(payImmediately) => void submitOrder(payImmediately)}
@@ -1233,7 +1249,7 @@ export function PosPage() {
       </div>
 
       <PosModals
-        payModalOrder={payModalOrder}
+        payModalOrder={canEncash ? payModalOrder : null}
         onClosePayModal={() => setPayModalOrder(null)}
         isOnline={isOnline}
         payMode={payMode}

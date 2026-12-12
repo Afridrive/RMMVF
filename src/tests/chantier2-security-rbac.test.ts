@@ -361,6 +361,18 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
     assert.equal(alphaOrderRes.status, 201);
     const alphaOrderId = alphaOrderRes.body.order.id as string;
 
+    const waiterCannotEncash = await request(app)
+      .post(`/api/restaurant/orders/${alphaOrderId}/pay`)
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({ amountXof: 5000, method: 'CASH', idempotencyKey: 'waiter-payment-denied-001' });
+    assert.equal(waiterCannotEncash.status, 403);
+
+    const waiterCannotCancel = await request(app)
+      .patch(`/api/restaurant/orders/${alphaOrderId}/status`)
+      .set('Authorization', `Bearer ${waiterToken}`)
+      .send({ status: 'CANCELLED' });
+    assert.equal(waiterCannotCancel.status, 403);
+
     // Kitchen may advance its own line, but cannot use global order status
     // transitions or cancel the order.
     const alphaItemId = alphaOrderRes.body.order.items[0].id as string;
@@ -412,6 +424,15 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
       403,
     );
 
+    const kitchenCannotReadFinance = await request(app)
+      .get('/api/restaurant/finance')
+      .set('Authorization', `Bearer ${kitchenToken}`);
+    assert.equal(kitchenCannotReadFinance.status, 403);
+    const kitchenCannotReadAccounting = await request(app)
+      .get('/api/restaurant/accounting')
+      .set('Authorization', `Bearer ${kitchenToken}`);
+    assert.equal(kitchenCannotReadAccounting.status, 403);
+
     // Finance read-only manager CAN read finance & B2B invoices (200), CANNOT mutate (403)
     assert.equal(
       (
@@ -428,6 +449,31 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
           .set('Authorization', `Bearer ${readerToken}`)
       ).status,
       200,
+    );
+    assert.equal(
+      (
+        await request(app)
+          .get('/api/restaurant/accounting')
+          .set('Authorization', `Bearer ${readerToken}`)
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await request(app)
+          .post('/api/restaurant/accounting/entries')
+          .set('Authorization', `Bearer ${readerToken}`)
+          .send({
+            entryDate: new Date().toISOString().slice(0, 10),
+            journalCode: 'OD',
+            description: 'Écriture interdite en lecture seule',
+            lines: [
+              { accountId: 'account-a', debitXof: 1000, creditXof: 0 },
+              { accountId: 'account-b', debitXof: 0, creditXof: 1000 },
+            ],
+          })
+      ).status,
+      403,
     );
     assert.equal(
       (
@@ -451,6 +497,142 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
       403,
     );
 
+    // Owner permission delegation is bounded by each target role's ceiling.
+    const ownerCannotEscalateCashier = await request(app)
+      .patch(`/api/restaurant/staff/${cashierRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['pos:refund'] });
+    assert.equal(ownerCannotEscalateCashier.status, 400);
+
+    // A manager with staff:manage can manage ordinary staff, but never the owner or another manager.
+    const ownerMember = (await kx('restaurant_members')
+      .select('id')
+      .where({ restaurant_id: alphaId, user_id: alphaReg.body.user.id })
+      .first()) as { id: string };
+    assert.ok(ownerMember);
+    const opsManagerRes = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        fullName: 'Manager Operations',
+        email: 'manager.operations@abidjan.ci',
+        password: 'OpsManagerSecure#2026',
+        role: 'MANAGER',
+        customPermissions: ['staff:manage', 'dashboard:read'],
+      });
+    assert.equal(opsManagerRes.status, 201);
+    const opsManagerLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.operations@abidjan.ci', password: 'OpsManagerSecure#2026' });
+    assert.equal(opsManagerLogin.status, 200);
+    const opsManagerToken = opsManagerLogin.body.token as string;
+
+    const defaultManagerRes = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        fullName: 'Manager Default Rights',
+        email: 'manager.default@abidjan.ci',
+        password: 'DefaultManagerSecure#2026',
+        role: 'MANAGER',
+      });
+    assert.equal(defaultManagerRes.status, 201);
+    const defaultManagerLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.default@abidjan.ci', password: 'DefaultManagerSecure#2026' });
+    assert.equal(defaultManagerLogin.status, 200);
+    const defaultManagerRefund = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${defaultManagerLogin.body.token}`)
+      .send({ amountXof: 1000, reason: 'Default manager RBAC test' });
+    assert.equal(defaultManagerRefund.status, 403);
+
+    const managerRefundDeniedByDefault = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${opsManagerToken}`)
+      .send({ amountXof: 1000, reason: 'RBAC test' });
+    assert.equal(managerRefundDeniedByDefault.status, 403);
+
+    const ownerDelegatesRefund = await request(app)
+      .patch(`/api/restaurant/staff/${opsManagerRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['staff:manage', 'dashboard:read', 'pos:refund'] });
+    assert.equal(ownerDelegatesRefund.status, 200);
+    const opsManagerAfterGrant = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.operations@abidjan.ci', password: 'OpsManagerSecure#2026' });
+    assert.equal(opsManagerAfterGrant.status, 200);
+    const managerRefundAfterGrant = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${opsManagerAfterGrant.body.token}`)
+      .send({ amountXof: 1000, reason: 'RBAC test' });
+    assert.equal(managerRefundAfterGrant.status, 404); // Permission passed; payment does not exist.
+
+    const ownerRevokesRefund = await request(app)
+      .patch(`/api/restaurant/staff/${opsManagerRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['staff:manage', 'dashboard:read'] });
+    assert.equal(ownerRevokesRefund.status, 200);
+    const opsManagerAfterRevoke = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager.operations@abidjan.ci', password: 'OpsManagerSecure#2026' });
+    assert.equal(opsManagerAfterRevoke.status, 200);
+    const managerRefundAfterRevoke = await request(app)
+      .post('/api/restaurant/payments/payment-not-found/refund')
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
+      .send({ amountXof: 1000, reason: 'RBAC test' });
+    assert.equal(managerRefundAfterRevoke.status, 403);
+
+    const managerCannotCreateManager = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
+      .send({
+        fullName: 'Forbidden Manager',
+        email: 'forbidden.manager@abidjan.ci',
+        password: 'ForbiddenManager#2026',
+        role: 'MANAGER',
+        customPermissions: ['dashboard:read'],
+      });
+    assert.equal(managerCannotCreateManager.status, 400);
+
+    const managerCannotEditOwner = await request(app)
+      .patch(`/api/restaurant/staff/${ownerMember.id}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
+      .send({ fullName: 'Modified Owner' });
+    assert.equal(managerCannotEditOwner.status, 403);
+
+    const managerCannotEditManager = await request(app)
+      .patch(`/api/restaurant/staff/${financeReaderRes.body.id}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
+      .send({ fullName: 'Modified Manager' });
+    assert.equal(managerCannotEditManager.status, 403);
+
+    const managerCannotDeleteManager = await request(app)
+      .delete(`/api/restaurant/staff/${financeReaderRes.body.id}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`);
+    assert.equal(managerCannotDeleteManager.status, 403);
+
+    const managerCannotPromoteWaiter = await request(app)
+      .patch(`/api/restaurant/staff/${waiterRes.body.id}`)
+      .set('Authorization', `Bearer ${opsManagerAfterRevoke.body.token}`)
+      .send({ role: 'MANAGER' });
+    assert.equal(managerCannotPromoteWaiter.status, 403);
+
+    // Owner can revoke a delegated finance-read permission; a fresh login reflects the new boundary.
+    const ownerRevokesFinanceRead = await request(app)
+      .patch(`/api/restaurant/staff/${financeReaderRes.body.id}`)
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ customPermissions: ['dashboard:read'] });
+    assert.equal(ownerRevokesFinanceRead.status, 200);
+    const readerRelogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'compta.alpha@abidjan.ci', password: 'Password123!' });
+    assert.equal(readerRelogin.status, 200);
+    const financeAfterRevocation = await request(app)
+      .get('/api/restaurant/finance')
+      .set('Authorization', `Bearer ${readerRelogin.body.token}`);
+    assert.equal(financeAfterRevocation.status, 403);
+
     // Cashier can create an order and take a cash payment, but cannot refund or manage tables.
     const cashierOrder = await request(app)
       .post('/api/restaurant/orders')
@@ -469,6 +651,18 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
         idempotencyKey: 'rbac-cashier-cash-payment-001',
       });
     assert.equal(cashierPay.status, 201);
+
+    const cashierCannotChangeMenuPrice = await request(app)
+      .patch(`/api/restaurant/menu/items/${itemRes.body.id}`)
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ priceXof: 1 });
+    assert.equal(cashierCannotChangeMenuPrice.status, 403);
+
+    const cashierCannotManageStaff = await request(app)
+      .post('/api/restaurant/staff')
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ fullName: 'Unauthorized Staff', email: 'unauthorized.staff@abidjan.ci', role: 'WAITER' });
+    assert.equal(cashierCannotManageStaff.status, 403);
 
     const cashierRefundDenied = await request(app)
       .post('/api/restaurant/payments/payment-not-found/refund')

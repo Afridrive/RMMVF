@@ -94,7 +94,11 @@ async function dispatchQueuedPayload(
         rawPayload as unknown as {
           to: string;
           fullName: string;
-          type: 'PASSWORD_RESET' | 'EMAIL_VERIFY' | 'STAFF_INVITE';
+          type:
+  | 'PASSWORD_RESET'
+  | 'EMAIL_VERIFY'
+  | 'STAFF_INVITE'
+  | 'SUPERADMIN_BOOTSTRAP';
           actionUrl: string;
           tokenCode: string;
           restaurantName?: string;

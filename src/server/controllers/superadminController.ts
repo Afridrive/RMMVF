@@ -47,6 +47,21 @@ export const superadminController = {
     }
   },
 
+  async resendOwnerActivation(req: Request, res: Response) {
+    try {
+      const baseUrl = resolveSafeBaseUrl(req);
+      const result = await superadminService.resendOwnerActivation(
+        req.auth!,
+        String(req.params.id),
+        baseUrl,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      handleControllerError(res, err, 'Erreur renvoi invitation propriétaire.');
+    }
+  },
+
   async updateRestaurant(req: Request, res: Response) {
     try {
       await superadminService.updateRestaurant(

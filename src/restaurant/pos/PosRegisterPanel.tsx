@@ -38,6 +38,7 @@ interface PosShortcutsAndRevenueProps {
   pendingCount: number;
   failedCount: number;
   syncing: boolean;
+  canEncash?: boolean;
   onNewCustomerShortcut: () => void;
   onCancelShortcut: () => void;
   onOpenRegisterModal: (tab: 'session' | 'calendar') => void;
@@ -56,6 +57,7 @@ export function PosRegisterPanel({
   pendingCount,
   failedCount,
   syncing,
+  canEncash = true,
   onNewCustomerShortcut,
   onCancelShortcut,
   onOpenRegisterModal,
@@ -84,12 +86,14 @@ export function PosRegisterPanel({
           </kbd>
           <span>{t('pos.shortcutNewClient')}</span>
         </button>
+        {canEncash && (
         <span className="inline-flex items-center gap-1.5">
           <kbd className="px-1.5 py-0.5 rounded bg-[var(--rm-surface-muted)] border border-[var(--rm-border)] font-mono text-[11px] font-bold text-[var(--rm-ink)]">
             F2
           </kbd>
           <span>{t('pos.shortcutValidate')}</span>
         </span>
+        )}
         <button
           type="button"
           onClick={onCancelShortcut}
@@ -302,6 +306,7 @@ interface PosOfflineQueueSectionProps {
   isOnline: boolean;
   syncing: boolean;
   onOpenPayModal: (ord: Order, due: number) => void;
+  canEncash?: boolean;
   onRetryOfflineEntry: (localId: string) => void;
   onDeleteOfflineEntry: (localId: string) => void;
 }
@@ -314,6 +319,7 @@ export function PosOfflineQueueSection({
   isOnline,
   syncing,
   onOpenPayModal,
+  canEncash = true,
   onRetryOfflineEntry,
   onDeleteOfflineEntry,
 }: PosOfflineQueueSectionProps) {
@@ -378,7 +384,7 @@ export function PosOfflineQueueSection({
             </div>
 
             <div className="flex items-center gap-2 pt-1">
-              {!ord.pendingPayment && ord.status !== 'FAILED' && (
+              {canEncash && !ord.pendingPayment && ord.status !== 'FAILED' && (
                 <button
                   type="button"
                   onClick={() =>
