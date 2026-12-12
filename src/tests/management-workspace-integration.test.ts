@@ -135,6 +135,45 @@ test('1. Treasury default wallets, manual movement, inter-account transfer & SYS
   assert.equal(Number(trEntry.total_credit_xof), 20000);
 });
 
+test('1b. Cash register enforces one open session and closes a consistent Z report', async () => {
+  const token = await loginAs('proprietaire@lesillage.ci');
+
+  const opened = await req('/api/restaurant/pos/register/open', {
+    method: 'POST',
+    token,
+    body: { openingFloatXof: 5000, notes: 'Ouverture caisse test' },
+  });
+  assert.equal(opened.status, 201, JSON.stringify(opened.data));
+  const activeSession = opened.data as { id: string; status: string };
+  assert.ok(activeSession.id);
+  assert.equal(activeSession.status, 'OPEN');
+
+  const duplicateOpen = await req('/api/restaurant/pos/register/open', {
+    method: 'POST',
+    token,
+    body: { openingFloatXof: 1000 },
+  });
+  assert.equal(duplicateOpen.status, 409);
+
+  const closed = await req('/api/restaurant/pos/register/close', {
+    method: 'POST',
+    token,
+    body: { countedCashXof: 5000, countedMobileXof: 0, countedCardXof: 0 },
+  });
+  assert.equal(closed.status, 200, JSON.stringify(closed.data));
+  assert.equal(closed.data.status, 'CLOSED');
+  assert.equal(closed.data.expectedCashXof, 5000);
+  assert.equal(closed.data.varianceXof, 0);
+  assert.ok(String(closed.data.zNumber).startsWith('Z-'));
+
+  const state = await req('/api/restaurant/pos/register', { token });
+  assert.equal(state.status, 200);
+  assert.equal(state.data.activeSession, null);
+  assert.ok(
+    (state.data.zReports as Array<{ id: string }>).some((report) => report.id === activeSession.id),
+  );
+});
+
 test('2. POS order -> split payment (CASH + WAVE) -> auto Treasury IN & SYSCOHADA -> refund -> Treasury OUT', async () => {
   const token = await loginAs('proprietaire@lesillage.ci');
 
