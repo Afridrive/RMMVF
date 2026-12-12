@@ -191,7 +191,6 @@ export async function sendCriticalStockAlertEmail(
       subject,
       text,
       html,
-      ...(logoAttachments.length ? { attachments: logoAttachments } : {}),
     });
 
     return {
@@ -490,6 +489,7 @@ export async function sendAuthTransactionalEmail(params: {
       subject,
       text,
       html,
+      ...(logoAttachments.length ? { attachments: logoAttachments } : {}),
     });
     return { dispatched: true, status: 'SENT', recipients: [recipient] };
   } catch (err) {
