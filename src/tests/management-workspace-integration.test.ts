@@ -233,6 +233,8 @@ test('1c. Online payment is attributed to the cash session and revenue day when 
     body: { openingFloatXof: 0 },
   });
   assert.equal(opened.status, 201, JSON.stringify(opened.data));
+  const beforeConfirmation = await req('/api/restaurant/pos/register', { token });
+  const beforeDailySummary = beforeConfirmation.data.dailySummary as { mobileXof: number };
 
   const confirmedAt = new Date().toISOString();
   await db('payments')
@@ -244,7 +246,7 @@ test('1c. Online payment is attributed to the cash session and revenue day when 
   const liveTotals = state.data.liveTotals as { expectedMobileXof: number };
   const dailySummary = state.data.dailySummary as { mobileXof: number };
   assert.equal(liveTotals.expectedMobileXof, amountXof);
-  assert.equal(dailySummary.mobileXof, amountXof);
+  assert.equal(dailySummary.mobileXof, beforeDailySummary.mobileXof + amountXof);
   const calendar = state.data.calendar as {
     dayPayments: Array<{ id: string; amountXof: number; createdAt: string }>;
   };
