@@ -238,6 +238,16 @@ test('3. ESC/POS thermal receipt & kitchen ticket formatting + /api/restaurant/p
   });
   const cashierToken = loginCashier.data.token as string;
 
+  const brandRes = await req('/api/restaurant/brand', { token: cashierToken });
+  assert.equal(brandRes.status, 200);
+  assert.equal(typeof brandRes.data.restaurant.name, 'string');
+  assert.ok(['58mm', '80mm'].includes(brandRes.data.paperWidth));
+
+  const logoRaster = {
+    widthBytes: 2,
+    height: 2,
+    dataBase64: Buffer.from([0xff, 0x00, 0x81, 0x7e]).toString('base64'),
+  };
   const printRes = await req('/api/restaurant/print/escpos', {
     method: 'POST',
     token: cashierToken,
@@ -247,11 +257,15 @@ test('3. ESC/POS thermal receipt & kitchen ticket formatting + /api/restaurant/p
       totalXof: 12500,
       paidAmountXof: 12500,
       paymentMethod: 'Wave',
+      logoRaster,
       items: [{ name: 'Capitaine grillé', quantity: 1, lineTotalXof: 12500 }],
     },
   });
   assert.equal(printRes.status, 200);
   assert.equal(printRes.data.mode, 'BROWSER');
+  const printedBytes = Buffer.from(printRes.data.base64Bytes as string, 'base64');
+  assert.ok(printedBytes.includes(Buffer.from([0x1d, 0x76, 0x30, 0x00, 2, 0, 2, 0])));
+  assert.ok(printedBytes.includes(Buffer.from([0xff, 0x00, 0x81, 0x7e])));
   assert.ok(typeof printRes.data.previewText === 'string');
   assert.ok(printRes.data.previewText.includes('CMD-8888'));
 });
