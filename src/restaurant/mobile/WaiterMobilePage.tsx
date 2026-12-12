@@ -511,6 +511,10 @@ export function WaiterMobilePage() {
   };
 
   const handleSubmitOrder = async (payImmediately: boolean) => {
+    if (payImmediately && !canEncash) {
+      notify('Vous pouvez envoyer la commande, mais seul le caissier peut encaisser.', 'info');
+      return;
+    }
     if (cart.length === 0 || submittingOrder) return;
     if (orderType === 'DINE_IN' && !selectedTableId) {
       notify('Sélectionnez une table pour une commande sur place.', 'error');
@@ -867,6 +871,7 @@ export function WaiterMobilePage() {
                 orderNotes={orderNotes}
                 onChangeOrderNotes={setOrderNotes}
                 submittingOrder={submittingOrder}
+                canEncash={canEncash}
                 onSubmitOrder={(payNow) => void handleSubmitOrder(payNow)}
               />
             )}
