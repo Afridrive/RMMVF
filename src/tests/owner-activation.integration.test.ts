@@ -71,6 +71,8 @@ test(
         const restaurantId = `own_rest_${suffix}`;
         const userId = `own_user_${suffix}`;
         const memberId = `own_mem_${suffix}`;
+        const tableId = `own_tbl_${suffix}`;
+        const qrToken = generateSecureTokenCode();
         const email = `owner-${suffix}@restomax.invalid`;
         const rawToken = generateSecureTokenCode();
         const timestamp = now();
@@ -84,7 +86,7 @@ test(
             email, phone: '', city: 'Abidjan', status: options.restaurantStatus || 'ACTIVE',
             deleted_at: options.deleted ? timestamp : null,
             owner_activation_pending: true,
-            storefront_enabled: 0, reservation_enabled: 0, delivery_enabled: 0,
+            storefront_enabled: 1, reservation_enabled: 1, delivery_enabled: 0,
             created_at: timestamp,
           });
           await trx('users').insert({
@@ -100,6 +102,14 @@ test(
             role: 'OWNER', custom_permissions_json: '[]', status: 'PENDING',
             created_at: timestamp,
           });
+          await trx('dining_tables').insert({
+            id: tableId, restaurant_id: restaurantId, label: 'Table test', zone: 'Salle',
+            capacity: 2, status: 'AVAILABLE',
+          });
+          await trx('qr_codes').insert({
+            id: id('qr'), restaurant_id: restaurantId, table_id: tableId,
+            token: qrToken, version: 1, status: 'ACTIVE', created_at: timestamp,
+          });
           await trx('auth_tokens').insert({
             id: id('atok'), user_id: userId, email,
             token_hash: hashAuthToken(rawToken), token_type: 'OWNER_ACTIVATION',
@@ -107,7 +117,7 @@ test(
             used_at: null, created_at: timestamp,
           });
         }, runtimeDb));
-        return { restaurantId, userId, memberId, email, rawToken };
+        return { restaurantId, userId, memberId, tableId, qrToken, email, rawToken };
       };
 
       const superadminEmail = `owner-activation-admin-${randomUUID()}@restomax.invalid`;
@@ -213,6 +223,10 @@ test(
         assert.equal(validation.data.valid, true);
         assert.equal(validation.data.email, valid.email);
         assert.equal(Object.hasOwn(validation.data, 'token'), false);
+        const pendingQr = await request(`/api/public/qr/${valid.qrToken}`);
+        assert.equal(pendingQr.status, 403);
+        const pendingStorefront = await request(`/api/public/store/owner-${valid.restaurantId.slice('own_rest_'.length)}`);
+        assert.equal(pendingStorefront.status, 403);
         const response = await request('/api/auth/owner-activation/activate', {
           method: 'POST',
           body: { token: valid.rawToken, newPassword: 'Personal-Owner-2026!', confirmPassword: 'Personal-Owner-2026!' },
@@ -230,6 +244,10 @@ test(
         assert.notEqual(owner.password_hash, '!');
         const member = await runWithBypassRls(() => withTransaction((trx) => trx('restaurant_members').where({ user_id: valid.userId }).first('status'), runtimeDb));
         assert.equal(member.status, 'ACTIVE');
+        const activeQr = await request(`/api/public/qr/${valid.qrToken}`);
+        assert.equal(activeQr.status, 200);
+        const activeStorefront = await request(`/api/public/store/owner-${valid.restaurantId.slice('own_rest_'.length)}`);
+        assert.equal(activeStorefront.status, 200);
       });
 
       await t.test('6. Invalid, expired and consumed tokens are rejected', async () => {
