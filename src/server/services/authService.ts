@@ -848,10 +848,10 @@ export class AuthService extends BaseService<AuthRepository> {
     if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified) {
       return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
     }
-    if (ctx.restaurantDeletedAt || ctx.restaurantStatus === 'DELETED') {
+    if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
       return { valid: false, reason: 'RESTAURANT_DELETED' as const };
     }
-    if (ctx.restaurantStatus !== 'ACTIVE' || ctx.memberStatus !== 'PENDING') {
+    if (ctx.restaurantStatus !== 'ACTIVE' || ctx.tenantStatus !== 'ACTIVE' || ctx.memberStatus !== 'PENDING') {
       return { valid: false, reason: 'ACCOUNT_NOT_ELIGIBLE' as const };
     }
     return {
@@ -888,10 +888,10 @@ export class AuthService extends BaseService<AuthRepository> {
       if (ctx.userStatus !== 'ACTIVE' || !ctx.activationPending || ctx.emailVerified) {
         throw new AppError(403, 'Ce compte ne peut pas être activé.');
       }
-      if (ctx.restaurantDeletedAt || ctx.restaurantStatus === 'DELETED') {
+      if (ctx.restaurantDeletedAt || ctx.tenantDeletedAt || ctx.restaurantStatus === 'DELETED' || ctx.tenantStatus === 'DELETED') {
         throw new AppError(403, 'Le restaurant associé à cette invitation a été supprimé.');
       }
-      if (ctx.restaurantStatus !== 'ACTIVE') {
+      if (ctx.restaurantStatus !== 'ACTIVE' || ctx.tenantStatus !== 'ACTIVE') {
         throw new AppError(403, 'Le restaurant associé à cette invitation est suspendu ou inactif.');
       }
       if (ctx.memberStatus !== 'PENDING' || ctx.role !== 'OWNER') {
