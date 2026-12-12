@@ -2573,3 +2573,83 @@ test('23. Reservation lifecycle rejects backward transitions and keeps terminal 
   assert.equal(statusById.get(confirmedId), 'SEATED');
   assert.equal(statusById.get(cancelledId), 'CANCELLED');
 });
+
+test('24. SYSCOHADA accounting rejects unbalanced entries and prevents duplicate reversals', async () => {
+  const login = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'proprietaire@lesillage.ci', password: 'RestoMax2026!' },
+  });
+  assert.equal(login.status, 200);
+  const token = login.data.token as string;
+
+  const workspace = await req('/api/restaurant/accounting', { token });
+  assert.equal(workspace.status, 200);
+  const accounts = workspace.data.accounts as Array<{ id: string; code: string }>;
+  const cash = accounts.find((account) => account.code === '571');
+  const revenue = accounts.find((account) => account.code === '701');
+  assert.ok(cash?.id, 'Default SYSCOHADA cash account must exist');
+  assert.ok(revenue?.id, 'Default SYSCOHADA revenue account must exist');
+
+  const entryDate = new Date().toISOString().slice(0, 10);
+  const baseBody = {
+    entryDate,
+    journalCode: 'OD',
+    reference: 'QA-SYSCOHADA-001',
+    description: 'Vérification comptable automatisée',
+  };
+
+  const unbalanced = await req('/api/restaurant/accounting/entries', {
+    method: 'POST',
+    token,
+    body: {
+      ...baseBody,
+      lines: [
+        { accountId: cash.id, label: 'Débit test', debitXof: 2500, creditXof: 0 },
+        { accountId: revenue.id, label: 'Crédit test', debitXof: 0, creditXof: 2000 },
+      ],
+    },
+  });
+  assert.equal(unbalanced.status, 400);
+
+  const posted = await req('/api/restaurant/accounting/entries', {
+    method: 'POST',
+    token,
+    body: {
+      ...baseBody,
+      lines: [
+        { accountId: cash.id, label: 'Débit test', debitXof: 2500, creditXof: 0 },
+        { accountId: revenue.id, label: 'Crédit test', debitXof: 0, creditXof: 2500 },
+      ],
+    },
+  });
+  assert.equal(posted.status, 201);
+  const entry = posted.data.entry as { id: string; totalDebitXof: number; totalCreditXof: number };
+  assert.ok(entry.id);
+  assert.equal(entry.totalDebitXof, 2500);
+  assert.equal(entry.totalCreditXof, 2500);
+
+  const reversal = await req(`/api/restaurant/accounting/entries/${entry.id}/reverse`, {
+    method: 'POST',
+    token,
+  });
+  assert.equal(reversal.status, 201);
+  assert.equal(reversal.data.entry.totalDebitXof, 2500);
+  assert.equal(reversal.data.entry.totalCreditXof, 2500);
+
+  const duplicateReversal = await req(`/api/restaurant/accounting/entries/${entry.id}/reverse`, {
+    method: 'POST',
+    token,
+  });
+  assert.equal(duplicateReversal.status, 409);
+
+  const refreshed = await req('/api/restaurant/accounting', { token });
+  assert.equal(refreshed.status, 200);
+  const original = (refreshed.data.entries as Array<{ id: string; status: string }>)
+    .find((row) => row.id === entry.id);
+  assert.equal(original?.status, 'REVERSED');
+  const debitTotal = (refreshed.data.trialBalance as Array<{ debitTotalXof: number }>)
+    .reduce((sum, row) => sum + row.debitTotalXof, 0);
+  const creditTotal = (refreshed.data.trialBalance as Array<{ creditTotalXof: number }>)
+    .reduce((sum, row) => sum + row.creditTotalXof, 0);
+  assert.equal(debitTotal, creditTotal, 'Trial balance must remain balanced after reversal');
+});
