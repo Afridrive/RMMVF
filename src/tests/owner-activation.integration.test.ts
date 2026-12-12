@@ -230,6 +230,16 @@ test(
         assert.ok([403, 404].includes(pendingQrImage.status));
         const pendingStorefront = await request(`/api/public/store/owner-${valid.restaurantId.slice('own_rest_'.length)}`);
         assert.ok([403, 404].includes(pendingStorefront.status));
+        const pendingQrOrder = await request(`/api/public/qr/${valid.qrToken}/orders`, {
+          method: 'POST',
+          body: { items: [{ menuItemId: 'not-yet-created', quantity: 1 }], customerName: 'Pending Owner Test' },
+        });
+        assert.equal(pendingQrOrder.status, 403);
+        const pendingStoreOrder = await request(`/api/public/store/owner-${valid.restaurantId.slice('own_rest_'.length)}/orders`, {
+          method: 'POST',
+          body: { orderType: 'TAKEAWAY', items: [{ menuItemId: 'not-yet-created', quantity: 1 }], customerName: 'Pending Owner Test' },
+        });
+        assert.equal(pendingStoreOrder.status, 403);
         const response = await request('/api/auth/owner-activation/activate', {
           method: 'POST',
           body: { token: valid.rawToken, newPassword: 'Personal-Owner-2026!', confirmPassword: 'Personal-Owner-2026!' },
