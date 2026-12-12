@@ -3,6 +3,44 @@
  * Utilisable côté client (WebSerial USB) et côté serveur (relais TCP port 9100).
  */
 
+export interface EscPosRasterLogo {
+  widthBytes: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export function insertEscPosRasterLogo(
+  document: Uint8Array,
+  logo: EscPosRasterLogo,
+): Uint8Array {
+  if (
+    document.length < 2 ||
+    document[0] !== 0x1b ||
+    document[1] !== 0x40 ||
+    !Number.isInteger(logo.widthBytes) ||
+    logo.widthBytes < 1 ||
+    logo.widthBytes > 72 ||
+    !Number.isInteger(logo.height) ||
+    logo.height < 1 ||
+    logo.height > 160 ||
+    logo.data.length !== logo.widthBytes * logo.height
+  ) {
+    throw new Error('Invalid ESC/POS raster logo.');
+  }
+  const header = new Uint8Array([
+    0x1d, 0x76, 0x30, 0x00,
+    logo.widthBytes & 0xff, (logo.widthBytes >> 8) & 0xff,
+    logo.height & 0xff, (logo.height >> 8) & 0xff,
+  ]);
+  const output = new Uint8Array(document.length + header.length + logo.data.length + 1);
+  output.set(document.subarray(0, 2), 0);
+  output.set(header, 2);
+  output.set(logo.data, 2 + header.length);
+  output[2 + header.length + logo.data.length] = 0x0a;
+  output.set(document.subarray(2), 2 + header.length + logo.data.length + 1);
+  return output;
+}
+
 export interface EscPosReceiptInput {
   paperWidth?: '58mm' | '80mm';
   restaurantName: string;
