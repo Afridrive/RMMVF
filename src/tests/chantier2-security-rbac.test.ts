@@ -412,6 +412,11 @@ test('4. RBAC strictly blocks write endpoints for read-only / unauthorized roles
       403,
     );
 
+    const kitchenCannotReadFinance = await request(app)
+      .get('/api/restaurant/finance')
+      .set('Authorization', `Bearer ${kitchenToken}`);
+    assert.equal(kitchenCannotReadFinance.status, 403);
+
     // Finance read-only manager CAN read finance & B2B invoices (200), CANNOT mutate (403)
     assert.equal(
       (
