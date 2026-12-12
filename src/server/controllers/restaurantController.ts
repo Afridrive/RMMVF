@@ -927,6 +927,15 @@ export const restaurantController = {
     }
   },
 
+  async getBrand(req: Request, res: Response) {
+    try {
+      const data = await restaurantService.getBrand(req.auth!.restaurantId!);
+      res.json(data);
+    } catch (err) {
+      handleControllerError(res, err, 'Erreur chargement identité du restaurant.');
+    }
+  },
+
   async updateSettings(req: Request, res: Response) {
     try {
       await restaurantService.updateSettings(req.auth!, req.body || {});
