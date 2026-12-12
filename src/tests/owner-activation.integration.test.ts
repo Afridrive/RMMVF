@@ -240,6 +240,38 @@ test(
           body: { orderType: 'TAKEAWAY', items: [{ menuItemId: 'not-yet-created', quantity: 1 }], customerName: 'Pending Owner Test' },
         });
         assert.equal(pendingStoreOrder.status, 403);
+        const publicReservationDirectory = await request('/api/public/reservations/restaurants');
+        assert.equal(publicReservationDirectory.status, 200);
+        assert.equal(
+          (publicReservationDirectory.data.restaurants as Array<{ id: string }>).some((row) => row.id === valid.restaurantId),
+          false,
+          'Pending-owner restaurants must not appear in the public reservation directory',
+        );
+        const pendingPublicReservation = await request('/api/public/reservations', {
+          method: 'POST',
+          body: {
+            restaurantId: valid.restaurantId,
+            customerName: 'Pending Reservation Test',
+            customerPhone: '+2250700000000',
+            customerEmail: 'pending-reservation@restomax.invalid',
+            partySize: 2,
+            reservedAt: new Date(Date.now() + 86_400_000).toISOString(),
+          },
+        });
+        assert.equal(pendingPublicReservation.status, 404);
+        const pendingReservationCheckout = await request('/api/public/reservations/checkout', {
+          method: 'POST',
+          body: {
+            restaurantId: valid.restaurantId,
+            customerName: 'Pending Reservation Test',
+            customerPhone: '+2250700000000',
+            customerEmail: 'pending-reservation@restomax.invalid',
+            partySize: 2,
+            reservedAt: new Date(Date.now() + 86_400_000).toISOString(),
+            paymentMethod: 'WAVE',
+          },
+        });
+        assert.equal(pendingReservationCheckout.status, 404);
         const response = await request('/api/auth/owner-activation/activate', {
           method: 'POST',
           body: { token: valid.rawToken, newPassword: 'Personal-Owner-2026!', confirmPassword: 'Personal-Owner-2026!' },
