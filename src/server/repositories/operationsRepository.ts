@@ -626,8 +626,8 @@ export class OperationsRepository extends BaseRepository {
         .select(
           'p.id',
           'p.order_id as orderId',
-          conn.raw("COALESCE(o.order_number, '—') as \\"orderNumber\\""),
-          conn.raw("COALESCE(o.customer_name, 'Client') as \\"customerName\\""),
+          conn.raw("COALESCE(o.order_number, '—') as \"orderNumber\""),
+          conn.raw("COALESCE(o.customer_name, 'Client') as \"customerName\""),
           'dt.label as tableLabel',
           'p.amount_xof as amountXof',
           'p.method',
